@@ -1,0 +1,294 @@
+import { createElement } from 'lwc';
+import ReformNavigator from 'c/reformNavigator';
+import loadStructure from '@salesforce/apex/ReformApi.structure';
+import listPage from '@salesforce/apex/ReformApi.table';
+import computeForm from '@salesforce/apex/ReformApi.form';
+
+jest.mock('@salesforce/apex/ReformApi.structure', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.table', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.form', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.remove', () => ({ default: jest.fn() }), { virtual: true });
+
+// Units under units, members, the households a team services (through a link row), and a
+// household's accounts in two kinds; a person's accounts only in the household they came from.
+const STRUCTURE = {
+    start: 'unit',
+    startFilter: 'ParentBranchUnitId = null',
+    nodes: {
+        unit: { blueprint: 'units', label: 'Unit' },
+        member: { blueprint: 'unit_members', label: 'Member' },
+        served: { blueprint: 'unit_households', label: 'Service' },
+        household: { blueprint: 'households', label: 'Household' },
+        person: { blueprint: 'people', label: 'Person' },
+        account: { blueprint: 'accounts', label: 'Account' },
+        retirement: { blueprint: { name: 'accounts', recordTypeDeveloperName: 'Retirement' }, label: 'Retirement account' }
+    },
+    edges: [
+        { parent: 'unit', child: 'unit', field: 'ParentBranchUnitId', label: 'Units under it' },
+        { parent: 'unit', child: 'member', field: 'BranchUnitId', label: 'Members' },
+        { parent: 'unit', child: 'served', field: 'BranchUnitId', label: 'Households it services', opens: { node: 'household', path: 'AccountId' } },
+        { parent: 'household', child: 'person', field: 'Primary_Group__c', only: 'up' },
+        { parent: 'household', child: 'account', field: 'Primary_Group__c', label: 'Accounts' },
+        { parent: 'household', child: 'retirement', field: 'Primary_Group__c', label: 'Retirement accounts' },
+        { parent: 'person', child: 'account', field: 'Primary_Owner__c', label: 'Owns here', filter: 'Primary_Group__c = {~household.Id}', createable: false }
+    ]
+};
+
+// The org, as far as these tests need it: records by Id, each listed by one blueprint.
+const RECORDS = {
+    U1: { blueprint: 'units', Name: 'Alpha', ParentBranchUnitId: null },
+    U2: { blueprint: 'units', Name: 'Alpha Planning', ParentBranchUnitId: 'U1' },
+    C1: { blueprint: 'unit_households', BranchUnitId: 'U2', AccountId: 'H1', 'Account.Name': 'Rivera Household' },
+    H1: { blueprint: 'households', Name: 'Rivera Household' },
+    P1: { blueprint: 'people', Name: 'Elena Rivera', Primary_Group__c: 'H1' },
+    F1: { blueprint: 'accounts', Name: 'Elena IRA', Primary_Group__c: 'H1', Primary_Owner__c: 'P1' }
+};
+
+// The table a blueprint asks for: its record (Id = '...') and its fixed values filter; the sent
+// columns come first and a stored Name column after, as the server lays a definition over one.
+function table({ blueprint }) {
+    const only = (blueprint.filters || []).map((filter) => /^Id = '(.+)'$/.exec(filter)).find(Boolean);
+    const fixed = (blueprint.parameters || []).filter((parameter) => parameter.fixedValue !== undefined);
+    const columns = [
+        ...(blueprint.columns || []).map((column) => ({
+            name: column.name,
+            label: column.label || column.name,
+            dataType: 'STRING',
+            problems: [],
+            opens: column.open ? `${column.name.split('.').slice(0, -1).join('.')}Id` : undefined
+        })),
+        { name: 'Name', label: 'Name', dataType: 'STRING', problems: [] }
+    ];
+    const rows = Object.keys(RECORDS)
+        .filter((id) => RECORDS[id].blueprint === blueprint.name)
+        .filter((id) => !only || only[1] === id)
+        .filter((id) => fixed.every((parameter) => RECORDS[id][parameter.name] === parameter.fixedValue))
+        .map((id) => {
+            const row = { Id: id };
+            columns.forEach((column) => {
+                row[column.name] = RECORDS[id][column.name] === undefined ? null : RECORDS[id][column.name];
+                if (column.opens) {
+                    row[column.opens] = RECORDS[id][column.opens];
+                }
+            });
+            return row;
+        });
+    return Promise.resolve({
+        label: blueprint.name,
+        pluralLabel: blueprint.name,
+        problems: [],
+        columns,
+        rows,
+        total: rows.length,
+        pageSize: 10,
+        skip: 0,
+        canCreate: true,
+        canEdit: true,
+        canDelete: true
+    });
+}
+
+async function flush() {
+    for (let turn = 0; turn < 12; turn++) {
+        // eslint-disable-next-line no-await-in-loop
+        await Promise.resolve();
+    }
+}
+
+async function mount(properties) {
+    const element = createElement('c-reform-navigator', { is: ReformNavigator });
+    Object.assign(element, properties);
+    document.body.appendChild(element);
+    await flush();
+    return element;
+}
+
+const all = (element, selector) => [...element.shadowRoot.querySelectorAll(selector)];
+const crumbs = (element) => all(element, '[data-id="crumb"], [data-id="here"]').map((crumb) => crumb.textContent);
+const downPanels = (element) => all(element, 'c-reform-panel[data-id="down"]');
+const panelTitled = (element, title) => downPanels(element).find((panel) => panel.title === title);
+const upLists = (element) => all(element, 'c-reform-list[data-id="up"]');
+const form = (element) => element.shadowRoot.querySelector('c-reform-entry[data-id="form"]');
+
+async function open(target, detail) {
+    target.dispatchEvent(new CustomEvent('open', { detail }));
+    await flush();
+}
+
+// The calls that read the record a place shows: one row, by Id (not the lists of what it belongs to,
+// which cannot make records).
+const reads = () =>
+    listPage.mock.calls
+        .map(([request]) => request)
+        .filter((request) => request.pageSize === 1 && request.blueprint.createable !== false && (request.blueprint.filters || []).some((filter) => filter.startsWith('Id =')));
+
+describe('c-reform-navigator', () => {
+    beforeEach(() => {
+        loadStructure.mockResolvedValue(JSON.stringify(STRUCTURE));
+        listPage.mockImplementation(table);
+        computeForm.mockResolvedValue({ label: 'Record', recordId: null, problems: [], parts: [] });
+    });
+
+    afterEach(() => {
+        while (document.body.firstChild) {
+            document.body.removeChild(document.body.firstChild);
+        }
+        jest.clearAllMocks();
+    });
+
+    it('starts with the start list, filtered where the trail begins', async () => {
+        const element = await mount({ structureName: 'explore', title: 'Explore' });
+
+        expect(loadStructure).toHaveBeenCalledWith({ name: 'explore' });
+        expect(crumbs(element)).toEqual(['Unit: All']);
+        const start = element.shadowRoot.querySelector('c-reform-panel[data-id="start"]');
+        expect(start.blueprint).toEqual({ name: 'units', filters: ['ParentBranchUnitId = null'] });
+        expect(start.openInPlace).toBe(true);
+        expect(form(element)).toBeNull();
+    });
+
+    it('opens a record in place: its form, what it belongs to, and what belongs to it', async () => {
+        const element = await mount({ structureName: 'explore' });
+
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
+        expect(reads()[0].blueprint).toEqual({ name: 'units', columns: [{ name: 'ParentBranchUnitId' }], filters: ["Id = 'U2'"] });
+        expect(form(element).recordId).toBe('U2');
+        expect(form(element).blueprint).toEqual({ name: 'units' });
+
+        // Units under units: the same edge goes up to the parent unit and down to the units under it.
+        const ups = upLists(element);
+        expect(ups.length).toBe(1);
+        expect(ups[0].blueprint).toEqual({ name: 'units', filters: ["Id = 'U1'"], createable: false, updateable: false, deleteable: false });
+        expect(ups[0].hideSearch).toBe(true);
+        expect(all(element, '[data-id="up-title"]').map((title) => title.textContent)).toEqual(['Unit']);
+
+        expect(downPanels(element).map((panel) => panel.title)).toEqual(['Units under it', 'Members', 'Households it services']);
+        expect(panelTitled(element, 'Units under it').blueprint).toEqual({
+            name: 'units',
+            parameters: [{ name: 'ParentBranchUnitId', fixedValue: 'U2' }]
+        });
+        // A link row's list leads with the record it links to, marked open.
+        expect(panelTitled(element, 'Households it services').blueprint.columns).toEqual([{ name: 'Account.Name', label: 'Household', open: true }]);
+        expect(downPanels(element).every((panel) => panel.openInPlace)).toBe(true);
+    });
+
+    it('goes up to the record this one belongs to', async () => {
+        const element = await mount({ structureName: 'explore' });
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+
+        await open(upLists(element)[0], { recordId: 'U1', name: 'Alpha' });
+
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning', 'Unit: Alpha']);
+        expect(form(element).recordId).toBe('U1');
+        expect(upLists(element).length).toBe(0);
+    });
+
+    it('lands a link row on the record it links to, and draws each kind of child as a list of its own', async () => {
+        const element = await mount({ structureName: 'explore' });
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+
+        await open(panelTitled(element, 'Households it services'), { recordId: 'C1', openId: 'H1', name: 'Rivera Household' });
+
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning', 'Household: Rivera Household']);
+        expect(form(element).recordId).toBe('H1');
+        expect(downPanels(element).map((panel) => panel.title)).toEqual(['Accounts', 'Retirement accounts']);
+        expect(panelTitled(element, 'Retirement accounts').blueprint).toEqual({
+            name: 'accounts',
+            recordTypeDeveloperName: 'Retirement',
+            parameters: [{ name: 'Primary_Group__c', fixedValue: 'H1' }]
+        });
+    });
+
+    it('opens a link row itself when it links to nothing', async () => {
+        const element = await mount({ structureName: 'explore' });
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+
+        await open(panelTitled(element, 'Households it services'), { recordId: 'C1', openId: undefined, name: undefined });
+
+        expect(crumbs(element)[2]).toBe('Service');
+        expect(form(element).recordId).toBe('C1');
+    });
+
+    it('fills a filter from the trail, and goes back to any step of it', async () => {
+        const element = await mount({ structureName: 'explore' });
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+        await open(panelTitled(element, 'Households it services'), { recordId: 'C1', openId: 'H1', name: 'Rivera Household' });
+        await open(panelTitled(element, 'Accounts'), { recordId: 'F1', name: 'Elena IRA' });
+
+        // An account belongs to its household and to its primary owner.
+        expect(upLists(element).map((list) => list.blueprint.name)).toEqual(['households', 'people']);
+        await open(upLists(element)[1], { recordId: 'P1', name: 'Elena Rivera' });
+
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning', 'Household: Rivera Household', 'Account: Elena IRA', 'Person: Elena Rivera']);
+        // The person's household is above them only one way: no list of the household's people.
+        expect(upLists(element).map((list) => list.blueprint.name)).toEqual(['households']);
+        expect(panelTitled(element, 'Owns here').blueprint).toEqual({
+            name: 'accounts',
+            parameters: [{ name: 'Primary_Owner__c', fixedValue: 'P1' }],
+            filters: ["Primary_Group__c = 'H1'"],
+            createable: false
+        });
+
+        all(element, '[data-id="crumb"]')[1].click();
+        await flush();
+
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
+        expect(form(element).recordId).toBe('U2');
+
+        all(element, '[data-id="crumb"]')[0].click();
+        await flush();
+
+        expect(crumbs(element)).toEqual(['Unit: All']);
+        expect(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]')).not.toBeNull();
+    });
+
+    it('on a record page starts at the record, in the node that lists it, from a structure it is given', async () => {
+        const element = await mount({ structure: STRUCTURE, recordId: 'P1' });
+
+        expect(loadStructure).not.toHaveBeenCalled();
+        expect(crumbs(element)).toEqual(['Person: Elena Rivera']);
+        expect(form(element).recordId).toBe('P1');
+        // The household is not on the trail, so the list that needs it waits, and says why.
+        expect(panelTitled(element, 'Owns here')).toBeUndefined();
+        expect(all(element, '[data-id="note"]').map((note) => note.textContent)).toEqual(['Owns here: shown when you come here through household']);
+        expect(upLists(element).map((list) => list.blueprint.name)).toEqual(['households']);
+    });
+
+    it('starts at the node it is told to', async () => {
+        const element = await mount({ structure: JSON.stringify(STRUCTURE), startNode: 'household' });
+
+        expect(crumbs(element)).toEqual(['Household: All']);
+        expect(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]').blueprint).toEqual({ name: 'households' });
+    });
+
+    it('reads the record again after a save, so what it belongs to is current', async () => {
+        const element = await mount({ structureName: 'explore' });
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+        const before = reads().length;
+
+        form(element).dispatchEvent(new CustomEvent('saved', { detail: { recordId: 'U2' } }));
+        await flush();
+
+        expect(reads().length).toBe(before + 1);
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
+    });
+
+    it('shows the mistakes in a structure and works with the rest', async () => {
+        loadStructure.mockResolvedValue(JSON.stringify({ ...STRUCTURE, edges: [...STRUCTURE.edges, { parent: 'unit', child: 'ghost', field: 'X__c' }] }));
+        const element = await mount({ structureName: 'explore' });
+
+        expect(all(element, '[data-id="problem"]').map((problem) => problem.textContent)).toEqual(['Edge 8: child ghost is not a node']);
+        expect(crumbs(element)).toEqual(['Unit: All']);
+    });
+
+    it('asks for a structure when it has none, and shows a failure to load one', async () => {
+        const unset = await mount({});
+        expect(unset.shadowRoot.querySelector('[data-id="failure"]').textContent).toBe('Choose a structure for this navigator.');
+
+        loadStructure.mockRejectedValue({ body: { message: 'There is no stored blueprint named nope' } });
+        const missing = await mount({ structureName: 'nope' });
+        expect(missing.shadowRoot.querySelector('[data-id="failure"]').textContent).toBe('There is no stored blueprint named nope');
+    });
+});

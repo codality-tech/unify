@@ -75,6 +75,37 @@ private class ReformBlueprintsTest {
   }
 
   @IsTest
+  static void aStructureMustReadAndNameStoredBlueprints() {
+    insert dealForm();
+    Reform_Blueprint__c navigator = dealForm();
+    navigator.Api_Name__c = 'Explore';
+
+    Map<String, String> expected = new Map<String, String>{
+      '{"nodes":' => 'Structure is not valid JSON',
+      '[1, 2]' => 'Structure must be a JSON object',
+      '{"nodes":{"deal":{"blueprint":"deal_form"},"gone":{"blueprint":"No_Such_Blueprint"}},"edges":[]}' => 'Structure names the blueprint No_Such_Blueprint',
+      '{"name":"deal_form","related":[{"field":"AccountId","blueprint":{"name":"Missing_Too"}}]}' => 'Structure names the blueprint Missing_Too'
+    };
+    for (String written : expected.keySet()) {
+      navigator.Structure__c = written;
+      try {
+        insert navigator.clone();
+        Assert.fail(written + ' should be refused');
+      } catch (DmlException refused) {
+        Assert.isTrue(refused.getMessage().contains(expected.get(written)), refused.getMessage());
+      }
+    }
+
+    // Stored names in any case, and inline blueprints with an object, are fine.
+    navigator.Structure__c =
+      '{"nodes":{"deal":{"blueprint":"DEAL_FORM"},"people":{"blueprint":{"name":"people","sobjectName":"Contact"}}},' +
+      '"edges":[{"parent":"deal","child":"people","field":"AccountId"}]}';
+    insert navigator;
+    Assert.isTrue(ReformBlueprints.structureProblems(navigator.Structure__c).isEmpty());
+    Assert.isTrue(ReformBlueprints.structureProblems('  ').isEmpty(), 'no structure, nothing to check');
+  }
+
+  @IsTest
   static void problemsAreReportedByPosition() {
     Reform_Blueprint__c mistaken = dealForm();
     mistaken.Sobject_Name__c = 'No_Such_Object__c';

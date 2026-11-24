@@ -14,8 +14,9 @@ private class ReformDefinitionTest {
           '{"heading":{"content":"About {!Account.Name}"}},' +
           '{"richtext":"<b>a plain string</b>"},' +
           '{},' +
-          '{"field":{"name":"Name"},"heading":{"content":"both"}}],' +
-          '"columns":[{"name":"Account.Name","label":"Account"}],' +
+          '{"field":{"name":"Name"},"heading":{"content":"both"}},' +
+          '{"field":{"name":"OwnerId","lookupTo":"User"}}],' +
+          '"columns":[{"name":"Account.Name","label":"Account","open":true},{"name":"Name"}],' +
           '"parameters":[{"name":"StageName","fixedValue":"Prospecting"}],' +
           '"filters":["StageName != \'Closed Lost\'","  "]}'
       )
@@ -28,7 +29,7 @@ private class ReformDefinitionTest {
     Assert.isNull(definition.createable, 'unset stays unset');
     Assert.isTrue(definition.problems.isEmpty());
 
-    Assert.areEqual(5, definition.elements.size());
+    Assert.areEqual(6, definition.elements.size());
     ReformDefinition.Element field = definition.elements[0];
     Assert.areEqual(6, field.width);
     Assert.areEqual('Amount > 1000', field.showWhen);
@@ -43,9 +44,13 @@ private class ReformDefinitionTest {
     ReformDefinition.Element spacer = definition.elements[3];
     Assert.isTrue(spacer.field == null && spacer.heading == null && spacer.richText == null && !spacer.conflicting);
     Assert.isTrue(definition.elements[4].conflicting);
+    Assert.areEqual('User', definition.elements[5].field.lookupTo);
+    Assert.isNull(field.field.lookupTo);
 
     Assert.areEqual('Account.Name', definition.columns[0].name);
     Assert.areEqual('Account', definition.columns[0].label);
+    Assert.areEqual(true, definition.columns[0].open);
+    Assert.isNull(definition.columns[1].open, 'unset stays unset');
     Assert.areEqual('Prospecting', definition.parameters[0].fixedValue);
     Assert.areEqual(new List<String>{ 'StageName != \'Closed Lost\'' }, definition.filters, 'blank filters are dropped');
   }
@@ -110,5 +115,37 @@ private class ReformDefinitionTest {
     Assert.isNull(laid.elements[0].field, 'its own elements come first');
     Assert.areEqual(1, laid.columns.size());
     Assert.areEqual(1, laid.filters.size());
+  }
+
+  @IsTest
+  static void aLookupNamesTheTableItsRecordIsPickedFromInEitherForm() {
+    ReformDefinition definition = ReformDefinition.fromMap(
+      untyped(
+        '{"sobjectName":"Opportunity","elements":[' +
+          '{"field":{"name":"OwnerId","pick":{"blueprint":" active_users "}}},' +
+          '{"field":{"name":"AccountId","pick":"companies"}},' +
+          '{"field":{"name":"CampaignId","pick":{}}},' +
+          '{"field":{"name":"Name"}}]}'
+      )
+    );
+
+    Assert.areEqual('active_users', definition.elements[0].field.pickBlueprint);
+    Assert.areEqual('companies', definition.elements[1].field.pickBlueprint, 'a plain name is the blueprint');
+    Assert.areEqual('', definition.elements[2].field.pickBlueprint, 'asked for with no name, so the plan can say so');
+    Assert.isNull(definition.elements[3].field.pickBlueprint);
+  }
+
+  @IsTest
+  static void aSentDefinitionCanForbidWhatAStoredOneAllows() {
+    insert new Reform_Blueprint__c(Name = 'people', Api_Name__c = 'people', Sobject_Name__c = 'Contact');
+
+    ReformDefinition laid = ReformDefinition.resolve(
+      new Map<String, Object>{ 'name' => 'people', 'createable' => false, 'updateable' => false, 'deleteable' => false }
+    );
+
+    Assert.areEqual('Contact', laid.objectName, 'the stored blueprint is under it');
+    Assert.areEqual(false, laid.createable);
+    Assert.areEqual(false, laid.updateable);
+    Assert.areEqual(false, laid.deleteable);
   }
 }

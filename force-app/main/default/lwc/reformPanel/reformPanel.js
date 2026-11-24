@@ -11,6 +11,10 @@ import { LightningElement, api } from 'lwc';
  * When the form offers to make the record a lookup points at ("New Person" beside a Contact lookup),
  * the panel shows that record's own form in its place, and hands what was entered back to the form,
  * which saves both together.
+ *
+ * When the user asks for New in a lookup's table to choose from, the panel shows that record's form
+ * the same way, but the record is saved there, on its own, and the lookup is filled with it. A user
+ * is made this way: it is a setup object, and cannot be saved with an ordinary record.
  */
 export default class ReformPanel extends LightningElement {
     /** API name of a stored blueprint. */
@@ -23,10 +27,13 @@ export default class ReformPanel extends LightningElement {
     @api recordId;
     @api pageSize = 10;
     @api title;
+    /** Open rows here, not on their record pages: the panel passes on the list's `open` event. */
+    @api openInPlace = false;
 
     entering = false;
     enteringId;
-    // The record being entered for one of the form's lookups: { field, blueprint, useLabel }.
+    // The record being entered for one of the form's lookups: { field, blueprint, useLabel, savedFirst }.
+    // A record saved first (New in a lookup's table) is saved by its own form, not with this one.
     making;
 
     built;
@@ -54,6 +61,10 @@ export default class ReformPanel extends LightningElement {
         return !!this.blueprintName || !!this.blueprint;
     }
 
+    handleOpen(event) {
+        this.dispatchEvent(new CustomEvent('open', { detail: event.detail }));
+    }
+
     handleNew() {
         this.enteringId = undefined;
         this.entering = true;
@@ -79,6 +90,22 @@ export default class ReformPanel extends LightningElement {
         const { field, blueprint, label } = event.detail;
         const noun = (label || 'record').replace(/^New /, '').toLowerCase();
         this.making = { field, blueprint, useLabel: `Use this ${noun}` };
+    }
+
+    get makingSavedFirst() {
+        return !!this.making && this.making.savedFirst === true;
+    }
+
+    handleNewPicked(event) {
+        const { field, blueprint } = event.detail;
+        this.making = { field, blueprint, savedFirst: true };
+    }
+
+    // The record made from a lookup's table is saved: the form's lookup takes it.
+    handleMadeSaved(event) {
+        const { recordId, name } = event.detail;
+        this.template.querySelector('[data-id="entry"]').usePickedRecord(this.making.field, recordId, name);
+        this.making = undefined;
     }
 
     handleMakeBack() {

@@ -4,6 +4,16 @@
 
         <div class="slds-grid slds-grid_vertical-align-center slds-m-bottom_x-small">
             <h2 class="slds-col slds-text-heading_small" data-id="heading">{heading}</h2>
+            <lightning-input
+                lwc:if={showSearch}
+                type="search"
+                label="Search"
+                variant="label-hidden"
+                placeholder="Search"
+                class="slds-m-right_x-small"
+                onchange={handleSearch}
+                data-id="search"
+            ></lightning-input>
             <lightning-button lwc:if={canCreate} label="New" onclick={handleNew} data-id="new"></lightning-button>
         </div>
 
@@ -31,7 +41,7 @@
         ></lightning-datatable>
 
         <p lwc:elseif={isEmpty} class="slds-text-color_weak slds-p-vertical_medium slds-text-align_center" data-id="empty">
-            Nothing to show yet.
+            {emptyText}
         </p>
 
         <div lwc:if={showPaging} class="slds-grid slds-grid_vertical-align-center slds-m-top_x-small">

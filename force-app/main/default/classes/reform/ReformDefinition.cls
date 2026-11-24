@@ -13,10 +13,12 @@
  *                                "defaultValue": "...", "fixedValue": "...", "hidden": false } },
  *                   { "field": { "name": "ContactId",
  *                                "create": { "blueprint": "new_person", "fill": "PersonContactId" } } },
+ *                   { "field": { "name": "WhoId", "lookupTo": "Lead" } },
+ *                   { "field": { "name": "OwnerId", "pick": { "blueprint": "active_users" } } },
  *                   { "heading": { "content": "About {!Account.Name}" } },
  *                   { "richtext": { "content": "<b>{!Owner.Name}</b>" } },
  *                   { } ],
- *     "columns": [ { "name": "Account.Name", "label": "Account" } ],
+ *     "columns": [ { "name": "Account.Name", "label": "Account", "open": true } ],
  *     "parameters": [ { "name": "AccountId", "fixedValue": "001..." } ],
  *     "filters": [ "StageName != 'Closed Lost'" ] }
  */
@@ -37,6 +39,13 @@ public class ReformDefinition {
      */
     public String createBlueprint;
     public String createFill;
+    /** For a lookup that can point at more than one object (WhoId): the one its picker searches. */
+    public String lookupTo;
+    /**
+     * For a lookup: the stored blueprint of a table of the records that may go in it, which the
+     * user can open under the lookup and choose from. Written { "blueprint": "name" }, or just "name".
+     */
+    public String pickBlueprint;
   }
 
   /** One slot of a form. At most one of field, heading and richText is set; none means a spacer. */
@@ -53,6 +62,12 @@ public class ReformDefinition {
   public class ColumnSpec {
     public String name;
     public String label;
+    /**
+     * True when the column opens a record: the one its path reaches through its lookups (the
+     * Account of Account.Name), or the row's own when it has none. On a list of junction rows
+     * this is how Open leads to the record the row links to, not to the row.
+     */
+    public Boolean open;
   }
 
   public String name;
@@ -183,6 +198,7 @@ public class ReformDefinition {
       ColumnSpec column = new ColumnSpec();
       column.name = text(raw.get('name'));
       column.label = text(raw.get('label'));
+      column.open = flag(raw.get('open'));
       columns.add(column);
     }
   }
@@ -213,6 +229,7 @@ public class ReformDefinition {
     spec.hidden = flag(raw.get('hidden'));
     spec.createable = flag(raw.get('createable'));
     spec.updateable = flag(raw.get('updateable'));
+    spec.lookupTo = text(raw.get('lookupTo'));
     // A fixed or default value may be blank on purpose (fix the field to empty), so only null is "unset".
     spec.fixedValue = raw.get('fixedValue') == null ? null : String.valueOf(raw.get('fixedValue'));
     spec.defaultValue = raw.get('defaultValue') == null ? null : String.valueOf(raw.get('defaultValue'));
@@ -220,6 +237,12 @@ public class ReformDefinition {
       Map<String, Object> create = keyed(raw.get('create'));
       spec.createBlueprint = text(create.get('blueprint')) ?? '';
       spec.createFill = text(create.get('fill'));
+    }
+    Object pick = raw.get('pick');
+    if (pick instanceof String) {
+      spec.pickBlueprint = text(pick) ?? '';
+    } else if (pick != null) {
+      spec.pickBlueprint = text(keyed(pick).get('blueprint')) ?? '';
     }
     return spec;
   }

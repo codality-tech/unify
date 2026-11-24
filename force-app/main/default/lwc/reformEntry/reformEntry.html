@@ -31,16 +31,16 @@
                         ></lightning-formatted-rich-text>
 
                         <div lwc:elseif={part.isLookup}>
-                            <template lwc:if={part.isMade}>
-                                <span class="slds-form-element__label" data-id="made-label">
+                            <template lwc:if={part.isChosen}>
+                                <span class="slds-form-element__label" data-id="chosen-label">
                                     <abbr lwc:if={part.required} class="slds-required" title="required">*</abbr>{part.label}
                                 </span>
                                 <div>
                                     <lightning-pill
-                                        label={part.madeSummary}
+                                        label={part.chosenName}
                                         data-field={part.name}
-                                        data-id="made"
-                                        onremove={handleRemoveMade}
+                                        data-id={part.chosenId}
+                                        onremove={handleRemoveChosen}
                                     ></lightning-pill>
                                 </div>
                             </template>
@@ -65,7 +65,31 @@
                                     data-id="make"
                                     onclick={handleMake}
                                 ></lightning-button>
+                                <lightning-button
+                                    lwc:if={part.canPick}
+                                    variant="base"
+                                    label="Choose from a list"
+                                    class="slds-m-left_small"
+                                    data-field={part.name}
+                                    data-id="pick"
+                                    onclick={handleOpenPick}
+                                ></lightning-button>
                             </template>
+                            <div lwc:if={part.isPicking} class="slds-box slds-box_x-small slds-m-top_x-small" data-id="pick-box">
+                                <c-reform-list
+                                    blueprint={pickList}
+                                    page-size="5"
+                                    open-in-place
+                                    open-label="Choose"
+                                    data-field={part.name}
+                                    data-id="pick-list"
+                                    onopen={handlePick}
+                                    onnew={handlePickNew}
+                                ></c-reform-list>
+                                <div class="slds-m-top_x-small slds-text-align_right">
+                                    <lightning-button label="Close" data-id="pick-close" onclick={handleClosePick}></lightning-button>
+                                </div>
+                            </div>
                         </div>
 
                         <lightning-combobox

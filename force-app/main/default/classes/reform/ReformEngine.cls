@@ -16,6 +16,9 @@
  * Id, as { "create": { ... } }. On save the new record is written first, through its own plan and
  * with the same checks, and the lookup is filled from it; a savepoint takes both back if either is
  * refused, so a refused form leaves no record behind.
+ *
+ * A lookup with a table to choose from ("pick") only names that table's blueprint in the form; the
+ * component lists it as any table, and the record chosen is sent as an ordinary Id.
  */
 public with sharing class ReformEngine {
   public class ReformException extends Exception {
@@ -25,6 +28,12 @@ public with sharing class ReformEngine {
   private static final Integer LARGEST_PAGE = 200;
   // SOQL's OFFSET goes no further.
   private static final Integer FARTHEST_SKIP = 2000;
+  // A search term shorter than this is ignored, and a search returns at most this many Ids.
+  private static final Integer SHORTEST_SEARCH = 2;
+  private static final Integer MOST_SEARCHED = 2000;
+  // For tests: look for the term with LIKE, as on an object the search index does not cover.
+  @TestVisible
+  private static Boolean likeOnly = false;
 
   private ReformPlan plan;
   private inj.IModel model;
@@ -207,13 +216,14 @@ public with sharing class ReformEngine {
 
   // Fixed values always apply. Defaults apply to a new record, for fields the component did not send.
   // A stored record keeps the fields that are set once: its parent on a related list is already the
-  // fixed one, and putting it again would throw.
+  // fixed one, and putting it again would throw. A fixed field no record can be given (a user's
+  // UserType) only filters the table: putting it on a new record throws too.
   private void settle(SObject working, Boolean editing, Set<String> given) {
     for (ReformPlan.Part part : plan.parts) {
       if (part.kind != ReformPlan.Kind.FIELD || !part.usable() || part.describe.isCalculated() || part.describe.isAutoNumber()) {
         continue;
       }
-      if (part.isFixed && editing && !part.describe.isUpdateable()) {
+      if (part.isFixed && !(editing ? part.describe.isUpdateable() : part.describe.isCreateable())) {
         continue;
       }
       if (part.isFixed) {
@@ -355,10 +365,13 @@ public with sharing class ReformEngine {
         if (shape == Schema.DisplayType.PICKLIST || shape == Schema.DisplayType.MULTIPICKLIST) {
           drawn.options = choices(described);
         } else if (shape == Schema.DisplayType.REFERENCE && !described.getReferenceTo().isEmpty()) {
-          drawn.lookupTo = String.valueOf(described.getReferenceTo()[0]);
+          drawn.lookupTo = String.valueOf(part.lookupTo ?? described.getReferenceTo()[0]);
           if (part.creates != null && !drawn.readOnly && part.creates.model.describe().isCreateable()) {
             drawn.createBlueprint = part.creates.definition.name;
             drawn.createLabel = 'New ' + part.creates.label;
+          }
+          if (part.pickBlueprint != null && !drawn.readOnly && part.picks.getDescribe().isAccessible()) {
+            drawn.pickBlueprint = part.pickBlueprint;
           }
         }
       } else if (part.usable() && part.content != null) {
@@ -448,6 +461,16 @@ public with sharing class ReformEngine {
 
   /** A page of the records the blueprint lists, with the count of all that match. */
   public ReformView.Table table(Integer pageSize, Integer skip) {
+    return table(pageSize, skip, null);
+  }
+
+  /**
+   * The same, narrowed by what the user typed in the table's search: to the rows a search (SOSL)
+   * finds, or whose column's first lookup names a record it finds (a junction row found by its
+   * account's name). Where the search reaches none of these, to the rows whose first text column
+   * (else name) contains the term. A term shorter than two characters is ignored.
+   */
+  public ReformView.Table table(Integer pageSize, Integer skip, String typed) {
     ReformView.Table shown = new ReformView.Table();
     shown.objectName = model.name();
     shown.label = plan.label;
@@ -461,7 +484,9 @@ public with sharing class ReformEngine {
     shown.skip = Math.min(Math.max(skip ?? 0, 0), FARTHEST_SKIP);
     shown.columns = new List<ReformView.Column>();
 
-    Map<String, inj.IPath> pathByColumn = new Map<String, inj.IPath>();
+    // Every value a row carries, by name: the columns', and the Ids of the records columns open.
+    // One path per name, so a name asked for twice is read once.
+    Map<String, inj.IPath> pathByName = new Map<String, inj.IPath>();
     inj.IPath sortBy;
     for (ReformPlan.Column column : plan.columns) {
       ReformView.Column drawn = new ReformView.Column();
@@ -473,18 +498,44 @@ public with sharing class ReformEngine {
       }
       if (drawn.problems.isEmpty()) {
         drawn.dataType = column.path.describe().getType().name();
-        pathByColumn.put(column.name, column.path);
+        pathByName.put(column.name, column.path);
         if (sortBy == null && column.path.describe().isSortable()) {
           sortBy = column.path;
+        }
+        if (column.opens != null && column.opens.describe().isAccessible()) {
+          drawn.opens = column.opens.name();
+          // The row's own Id is in every row already, and a query may not select it twice.
+          if (!drawn.opens.equalsIgnoreCase('Id') && !pathByName.containsKey(drawn.opens)) {
+            pathByName.put(drawn.opens, column.opens);
+          }
         }
       }
       shown.columns.add(drawn);
     }
 
     inj.IQuery listed = model.query();
-    listed.fields().add(new Set<inj.IPath>(pathByColumn.values()));
+    listed.fields().add(new Set<inj.IPath>(pathByName.values()));
     for (inj.ICondition condition : plan.rowConditions) {
       listed.addCondition(condition);
+    }
+    String term = typed?.trim();
+    if (term != null && term.length() >= SHORTEST_SEARCH) {
+      Map<SObjectType, List<SObjectField>> targets = likeOnly ? new Map<SObjectType, List<SObjectField>>() : searchTargets();
+      if (!targets.isEmpty()) {
+        List<inj.ICondition> found = searched(term, targets);
+        if (found.isEmpty()) {
+          // The search found nothing: there is nothing to list.
+          shown.total = 0;
+          shown.rows = new List<Map<String, Object>>();
+          return shown;
+        }
+        listed.addCondition(found.size() == 1 ? found[0] : Unify.s.any(found));
+      } else {
+        inj.IPath target = likeTarget();
+        if (target != null) {
+          listed.addCondition(Unify.s.lk(target.fieldSequence(), '%' + term + '%'));
+        }
+      }
     }
     if (sortBy != null) {
       listed.orderings().add(Unify.s.ordering(sortBy, true, true));
@@ -497,12 +548,93 @@ public with sharing class ReformEngine {
     shown.rows = new List<Map<String, Object>>();
     for (SObject record : listed.run()) {
       Map<String, Object> row = new Map<String, Object>{ 'Id' => record.Id };
-      for (String column : pathByColumn.keySet()) {
-        row.put(column, pathByColumn.get(column).getFieldValue(record));
+      for (String name : pathByName.keySet()) {
+        row.put(name, pathByName.get(name).getFieldValue(record));
       }
       shown.rows.add(row);
     }
     return shown;
+  }
+
+  // What a search looks in: the table's own object, and the object each column's first lookup
+  // reaches (Account for Account.Name), by the lookups that reach it. A null field stands for the
+  // row's own Id. A lookup to several objects counts for the one lookupTo chose, else it is left out.
+  private Map<SObjectType, List<SObjectField>> searchTargets() {
+    Map<SObjectType, List<SObjectField>> targets = new Map<SObjectType, List<SObjectField>>();
+    if (model.describe().isSearchable()) {
+      targets.put(model.token(), new List<SObjectField>{ null });
+    }
+    for (ReformPlan.Column column : plan.columns) {
+      if (column.path == null || !column.problems.isEmpty() || column.path.fieldSequence().size() < 2) {
+        continue;
+      }
+      SObjectField lookup = column.path.fieldSequence()[0];
+      DescribeFieldResult described = lookup.getDescribe();
+      List<SObjectType> pointsAt = described.getReferenceTo();
+      SObjectType reached = pointsAt.size() == 1 ? pointsAt[0] : plan.partFor(lookup)?.lookupTo;
+      if (reached == null || !described.isAccessible() || !described.isFilterable()) {
+        continue;
+      }
+      DescribeSObjectResult target = reached.getDescribe();
+      if (!target.isSearchable() || !target.isAccessible()) {
+        continue;
+      }
+      if (!targets.containsKey(reached)) {
+        targets.put(reached, new List<SObjectField>());
+      }
+      if (!targets.get(reached).contains(lookup)) {
+        targets.get(reached).add(lookup);
+      }
+    }
+    return targets;
+  }
+
+  // One search (SOSL) for the term over every target, run as the user, and from what it finds the
+  // conditions a row may meet: its own Id found, or a lookup to a record found. Ids only: the
+  // table's own query keeps its filters and its order.
+  private List<inj.ICondition> searched(String term, Map<SObjectType, List<SObjectField>> targets) {
+    List<SObjectType> order = new List<SObjectType>(targets.keySet());
+    List<inj.IQuery> queries = new List<inj.IQuery>();
+    for (SObjectType each : order) {
+      queries.add(Unify.s.model(each).query().withSharing(true));
+    }
+    inj.ISearchQuery finder = Unify.s.searchQuery(queries);
+    finder.setLimit(MOST_SEARCHED);
+    List<List<SObject>> found = finder.run(term);
+    List<inj.ICondition> matching = new List<inj.ICondition>();
+    for (Integer at = 0; at < order.size(); at++) {
+      Set<Id> hits = new Set<Id>();
+      for (SObject hit : found[at]) {
+        hits.add(hit.Id);
+      }
+      if (hits.isEmpty()) {
+        continue;
+      }
+      for (SObjectField lookup : targets.get(order[at])) {
+        matching.add(lookup == null ? Unify.s.condId(hits) : Unify.s.iin(lookup, hits));
+      }
+    }
+    return matching;
+  }
+
+  // Where a term is looked for on an object the search does not cover (a junction row): the first
+  // text column, which on a junction is usually the linked record's name, else the name field.
+  // Null when there is neither, and then the term is ignored.
+  private inj.IPath likeTarget() {
+    Set<Schema.DisplayType> texts = new Set<Schema.DisplayType>{
+      Schema.DisplayType.STRING,
+      Schema.DisplayType.EMAIL,
+      Schema.DisplayType.PHONE,
+      Schema.DisplayType.URL
+    };
+    for (ReformPlan.Column column : plan.columns) {
+      DescribeFieldResult described = column.path?.describe();
+      if (described != null && column.problems.isEmpty() && described.isAccessible() && described.isFilterable() && texts.contains(described.getType())) {
+        return column.path;
+      }
+    }
+    SObjectField titleField = plan.definition.namingField == null ? model.nameField() : Naming.field(model, plan.definition.namingField);
+    return titleField == null || !titleField.getDescribe().isFilterable() ? null : Unify.s.path(titleField);
   }
 
   // Deleting

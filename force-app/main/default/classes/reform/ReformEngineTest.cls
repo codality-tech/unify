@@ -240,6 +240,56 @@ private class ReformEngineTest {
   }
 
   @IsTest
+  static void aColumnMarkedOpenCarriesTheIdOfTheRecordItOpens() {
+    Account acme = company('Acme');
+    insert new List<Contact>{ new Contact(LastName = 'Ada', AccountId = acme.Id), new Contact(LastName = 'Zed') };
+    // AccountId is also a column of its own: the name is read once.
+    ReformEngine engine = engineFor(
+      '{"sobjectName":"Contact","columns":[' +
+        '{"name":"LastName","open":true},{"name":"Account.Name","label":"Company","open":true},{"name":"AccountId"}]}'
+    );
+
+    ReformView.Table listed = engine.table(null, null);
+
+    Assert.areEqual('Id', listed.columns[0].opens, 'a field of the row opens the row');
+    Assert.areEqual('AccountId', listed.columns[1].opens);
+    Assert.isNull(listed.columns[2].opens);
+    Assert.areEqual(2, listed.rows.size());
+    Assert.areEqual('Ada', listed.rows[0].get('LastName'));
+    Assert.areEqual(acme.Id, listed.rows[0].get('AccountId'), 'the row carries the Id of the record the column opens');
+    Assert.isTrue(listed.rows[1].containsKey('AccountId'));
+    Assert.isNull(listed.rows[1].get('AccountId'), 'and nothing when the lookup is empty');
+  }
+
+  @IsTest
+  static void aLookupToSeveralObjectsSearchesTheOneTheBlueprintChose() {
+    ReformView.Form chosen = engineFor('{"sobjectName":"Task","elements":[{"field":{"name":"WhoId","lookupTo":"Lead"}}]}').form(null, false);
+    ReformView.Form first = engineFor('{"sobjectName":"Task","elements":[{"field":{"name":"WhoId"}}]}').form(null, false);
+
+    Assert.areEqual('Lead', fieldPart(chosen, 'WhoId').lookupTo);
+    Assert.areEqual(String.valueOf(Task.WhoId.getDescribe().getReferenceTo()[0]), fieldPart(first, 'WhoId').lookupTo, 'unchosen, the first');
+  }
+
+  @IsTest
+  static void aLookupWithATableToPickFromNamesItInTheForm() {
+    insert new List<Reform_Blueprint__c>{
+      new Reform_Blueprint__c(Name = 'companies', Api_Name__c = 'companies', Sobject_Name__c = 'Account'),
+      new Reform_Blueprint__c(Name = 'users', Api_Name__c = 'users', Sobject_Name__c = 'User')
+    };
+    String person =
+      '{"sobjectName":"Contact","elements":[{"field":{"name":"LastName"}},' +
+      '{"field":{"name":"AccountId","pick":"companies"}},' +
+      '{"field":{"name":"CreatedById","pick":"users"}}]}';
+
+    ReformView.Form blank = engineFor(person).form(null, false);
+
+    Assert.areEqual('companies', fieldPart(blank, 'AccountId').pickBlueprint, 'the form says which table to choose from');
+    Assert.isTrue(fieldPart(blank, 'CreatedById').readOnly);
+    Assert.isNull(fieldPart(blank, 'CreatedById').pickBlueprint, 'only a lookup the user can change offers it');
+    Assert.isNull(fieldPart(blank, 'LastName').pickBlueprint);
+  }
+
+  @IsTest
   static void aFixedValueFiltersTheTableAndPresetsTheForm() {
     Account acme = company('Acme');
     Account globex = company('Globex');
@@ -256,6 +306,96 @@ private class ReformEngineTest {
     ReformView.Form saved = engine.form(new Map<String, Object>{ 'LastName' => 'Grace', 'AccountId' => globex.Id }, true);
     Assert.areEqual(acme.Id, [SELECT AccountId FROM Contact WHERE Id = :saved.recordId].AccountId, 'fixed wins over what is sent');
     Assert.areEqual(2, engine.table(null, null).total);
+  }
+
+  @IsTest
+  static void aFixedFieldNoRecordCanBeGivenOnlyFiltersTheTable() {
+    Assert.isFalse(Contact.IsDeleted.getDescribe().isCreateable(), 'the test needs a field no new record takes');
+    ReformEngine engine = engineFor(
+      '{"sobjectName":"Contact","elements":[{"field":{"name":"LastName"}},{"field":{"name":"IsDeleted","fixedValue":"false"}}]}'
+    );
+
+    ReformView.Form saved = engine.form(new Map<String, Object>{ 'LastName' => 'Ada' }, true);
+
+    Assert.isTrue(saved.saved, 'the form is drawn and saved without it');
+    Assert.areEqual(1, engine.table(null, null).total, 'and the table is filtered by it');
+  }
+
+  @IsTest
+  static void aSearchNarrowsTheTableToTheIdsItFindsAndKeepsItsFilters() {
+    Account acme = company('Acme');
+    Account globex = company('Globex');
+    List<Contact> people = new List<Contact>{
+      new Contact(LastName = 'Ada', AccountId = acme.Id),
+      new Contact(LastName = 'Adele', AccountId = globex.Id),
+      new Contact(LastName = 'Linus', AccountId = acme.Id)
+    };
+    insert people;
+    ReformEngine everyone = engineFor('{"sobjectName":"Contact","columns":[{"name":"LastName"}]}');
+    ReformEngine atAcme = engineFor(
+      '{"sobjectName":"Contact","columns":[{"name":"LastName"}],"parameters":[{"name":"AccountId","fixedValue":"' + acme.Id + '"}]}'
+    );
+    // A search finds nothing in a test unless it is told what to find.
+    Test.setFixedSearchResults(new List<Id>{ people[0].Id, people[1].Id });
+
+    ReformView.Table found = everyone.table(null, null, 'ad');
+    Assert.areEqual(2, found.total, 'the rows the search found');
+    Assert.areEqual('Ada', found.rows[0].get('LastName'));
+    Assert.areEqual(1, atAcme.table(null, null, 'ad').total, 'and only those the blueprint lists');
+    Assert.areEqual(3, everyone.table(null, null, 'a').total, 'a term of one character is ignored');
+    Assert.areEqual(3, everyone.table(null, null, '  ').total);
+
+    Test.setFixedSearchResults(new List<Id>());
+    ReformView.Table none = everyone.table(null, null, 'zz');
+    Assert.areEqual(0, none.total, 'nothing found, nothing listed');
+    Assert.isTrue(none.rows.isEmpty());
+  }
+
+  @IsTest
+  static void aSearchAlsoFindsRowsThroughTheRecordsTheirColumnsLookUp() {
+    Account acme = company('Acme');
+    Account globex = company('Globex');
+    List<Contact> people = new List<Contact>{
+      new Contact(LastName = 'Ada', AccountId = acme.Id),
+      new Contact(LastName = 'Linus', AccountId = acme.Id),
+      new Contact(LastName = 'Grace', AccountId = globex.Id),
+      new Contact(LastName = 'Zed')
+    };
+    insert people;
+    String byCompany = '{"sobjectName":"Contact","columns":[{"name":"LastName"},{"name":"Account.Name"}]';
+    // The search finds the account Acme and the contact Grace.
+    Test.setFixedSearchResults(new List<Id>{ acme.Id, people[2].Id });
+
+    ReformView.Table found = engineFor(byCompany + '}').table(null, null, 'ac');
+    ReformView.Table filtered = engineFor(byCompany + ',"filters":["LastName != \'Linus\'"]}').table(null, null, 'ac');
+    ReformView.Table ownOnly = engineFor('{"sobjectName":"Contact","columns":[{"name":"LastName"}]}').table(null, null, 'ac');
+
+    Set<Object> names = new Set<Object>();
+    for (Map<String, Object> row : found.rows) {
+      names.add(row.get('LastName'));
+    }
+    Assert.areEqual(new Set<Object>{ 'Ada', 'Linus', 'Grace' }, names, 'the contacts of the account found, and the contact found');
+    Assert.areEqual(2, filtered.total, 'and the filters still apply');
+    Assert.areEqual(1, ownOnly.total, 'with no column through a lookup, only the rows found themselves');
+  }
+
+  @IsTest
+  static void whereTheSearchDoesNotReachATermIsLookedForInTheFirstTextColumn() {
+    Account acme = company('Acme');
+    insert new List<Contact>{ new Contact(LastName = 'Ada', AccountId = acme.Id), new Contact(LastName = 'Linus', AccountId = acme.Id) };
+    ReformEngine.likeOnly = true;
+
+    ReformView.Table byColumn = engineFor('{"sobjectName":"Contact","columns":[{"name":"CreatedDate"},{"name":"LastName"}]}')
+      .table(null, null, 'lin');
+    ReformView.Table byName = engineFor('{"sobjectName":"Contact","columns":[{"name":"CreatedDate"}]}').table(null, null, 'ada');
+    ReformView.Table filtered = engineFor(
+        '{"sobjectName":"Contact","columns":[{"name":"LastName"}],"filters":["AccountId = null"]}'
+      )
+      .table(null, null, 'ada');
+
+    Assert.areEqual(1, byColumn.total, 'LastName, the first text column');
+    Assert.areEqual(1, byName.total, 'with no text column, the name');
+    Assert.areEqual(0, filtered.total, 'and the filters still apply');
   }
 
   @IsTest

@@ -10,6 +10,9 @@
  * blueprint is compiled here too, as a plan of its own, and is told it is one: a record made from a
  * lookup cannot make another, so a blueprint that names itself does not compile forever.
  *
+ * A lookup may also name a stored blueprint whose table the user can choose its record from
+ * ("pick"). Only that blueprint's object is checked here: it must be one the lookup takes.
+ *
  * Nothing here throws for a mistake in a blueprint. A part or column that cannot be resolved keeps
  * its problems and is left out of the work, so the rest of the form or table still renders.
  */
@@ -49,6 +52,11 @@ public with sharing class ReformPlan {
     /** For a lookup that can make its record: the plan of the record made, and the field of it the lookup takes (null: its Id). */
     public ReformPlan creates;
     public SObjectField fill;
+    /** For a lookup that can point at more than one object: the one the blueprint chose (lookupTo). */
+    public SObjectType lookupTo;
+    /** For a lookup with a table to choose from: the stored blueprint that lists the records, and their object. */
+    public String pickBlueprint;
+    public SObjectType picks;
 
     // Heading and rich text parts
     public String content;
@@ -64,6 +72,8 @@ public with sharing class ReformPlan {
     public String name;
     public String label;
     public inj.IPath path;
+    /** For a column marked open: the path to the Id of the record it opens (AccountId for Account.Name). */
+    public inj.IPath opens;
     public List<String> problems = new List<String>();
   }
 
@@ -220,9 +230,70 @@ public with sharing class ReformPlan {
     // Required by the schema unless the blueprint says otherwise: must be given on create.
     part.required = part.describe.isCreateable() && !part.describe.isNillable() && !part.describe.isDefaultedOnCreate();
     overlay(part, spec);
+    if (spec.lookupTo != null) {
+      bindLookupTo(part, spec.lookupTo);
+    }
     if (spec.createBlueprint != null) {
       bindCreate(part, spec);
     }
+    if (spec.pickBlueprint != null) {
+      bindPick(part, spec.pickBlueprint);
+    }
+  }
+
+  // The table a lookup's record can be chosen from: a stored blueprint whose object the lookup takes
+  // (the one lookupTo chose, when it named one). Only the object is looked up, not the blueprint
+  // compiled: it was checked when it was saved, and a blueprint may pick from itself (a manager).
+  private void bindPick(Part part, String written) {
+    String lookup = part.describe.getName();
+    List<SObjectType> pointsAt = part.describe.getReferenceTo();
+    if (part.describe.getType() != Schema.DisplayType.REFERENCE || pointsAt.isEmpty()) {
+      part.problems.add(lookup + ' is not a lookup, so it has no records to pick from (pick)');
+      return;
+    }
+    if (String.isBlank(written)) {
+      part.problems.add('pick on ' + lookup + ' needs the name of a stored blueprint');
+      return;
+    }
+    ReformDefinition target = ReformDefinition.resolve(new Map<String, Object>{ 'name' => written });
+    if (target.objectName == null) {
+      part.problems.add('There is no stored blueprint named ' + written + ' (pick on ' + lookup + ')');
+      return;
+    }
+    inj.IModel listed = Naming.model(Unify.s, target.objectName);
+    List<SObjectType> takes = part.lookupTo == null ? pointsAt : new List<SObjectType>{ part.lookupTo };
+    if (listed == null || !takes.contains(listed.token())) {
+      List<String> names = new List<String>();
+      for (SObjectType each : takes) {
+        names.add(each.getDescribe().getName());
+      }
+      part.problems.add(
+        'The blueprint ' + written + ' lists ' + target.objectName + ' records, and ' + lookup + ' takes ' + String.join(names, ', ') + ' (pick)'
+      );
+      return;
+    }
+    part.pickBlueprint = written;
+    part.picks = listed.token();
+  }
+
+  // Which of a lookup's objects its picker searches, for a lookup that can point at more than one.
+  private void bindLookupTo(Part part, String written) {
+    String lookup = part.describe.getName();
+    List<SObjectType> pointsAt = part.describe.getReferenceTo();
+    if (part.describe.getType() != Schema.DisplayType.REFERENCE || pointsAt.isEmpty()) {
+      part.problems.add(lookup + ' is not a lookup, so lookupTo has nothing to choose');
+      return;
+    }
+    List<String> names = new List<String>();
+    for (SObjectType each : pointsAt) {
+      DescribeSObjectResult described = each.getDescribe();
+      if (described.getName().equalsIgnoreCase(written) || described.getLocalName().equalsIgnoreCase(written)) {
+        part.lookupTo = each;
+        return;
+      }
+      names.add(described.getName());
+    }
+    part.problems.add(lookup + ' points at ' + String.join(names, ', ') + ', not at ' + written + ' (lookupTo)');
   }
 
   // The record a lookup can make, and which of its fields fills the lookup. The record is the
@@ -343,9 +414,21 @@ public with sharing class ReformPlan {
       } else {
         column.name = column.path.name();
         column.label = spec.label ?? column.path.label();
+        if (spec.open == true) {
+          column.opens = opened(column.path);
+        }
       }
       columns.add(column);
     }
+  }
+
+  // The Id of the record a column opens: its path without the field at the end, so Account.Name
+  // opens AccountId and Contact.Account.Name opens Contact.AccountId. A path with no lookup opens
+  // the row itself.
+  private inj.IPath opened(inj.IPath path) {
+    List<SObjectField> steps = new List<SObjectField>(path.fieldSequence());
+    steps.remove(steps.size() - 1);
+    return steps.isEmpty() ? model.path('Id') : Unify.s.path(steps);
   }
 
   // With no columns asked for: the record's name and when it was made and last changed.

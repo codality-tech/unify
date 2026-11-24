@@ -19,28 +19,67 @@ const COLUMN_TYPES = {
     URL: 'url'
 };
 const DATETIME_FORMAT = { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' };
+// How long to wait after a key in the search box before asking the server, so typing is not a request per key.
+const SEARCH_DELAY = 300;
 
 /**
  * A table drawn from a Reform blueprint: its columns, the records its filters allow, a page at a
  * time. Offers New, Edit and Delete only where the blueprint and the user's permissions allow them.
  *
  * Each row can be opened on its record page, so a list on a record page leads down to the next one.
+ * A column the blueprint marks `open` is a link to the record its path reaches, and the row's Open
+ * goes there too: a list of junction rows leads to the records they link, not to the rows. With
+ * openInPlace, nothing leaves the page: the first column that opens a record (or the first column)
+ * is a button, and Open fires `open` for the host to move to the record.
  * Fires `new` when the user asks for a new record and `edit` with { recordId } for an existing one.
  * Deleting is done here, after the user confirms.
+ *
+ * A search box above the table narrows it to the records the server's search finds for the term
+ * (two characters or more), within the blueprint's own filters. hideSearch leaves it out.
  */
 export default class ReformList extends NavigationMixin(LightningElement) {
     /** The blueprint: a definition, { name } of a stored one, or both. */
     @api blueprint;
     /** Records per page. */
     @api pageSize = 10;
+    /**
+     * Open a row here, not on its record page: the list fires `open` with { recordId, openId, name }
+     * (the row, the record its open column links to, and the name shown) for a host that moves to it.
+     */
+    @api openInPlace = false;
+    /**
+     * At most this many columns, the first ones, for a narrow place: the record a navigator shows
+     * above the one it is on. Opening in place, the column a person clicks is always kept.
+     */
+    @api columnLimit;
+    /** What the row's Open action is called: "Choose" for a list a lookup's record is picked from. */
+    @api openLabel = 'Open';
+    /** Leave the search box out, for a narrow place such as a navigator's record above. */
+    @api hideSearch = false;
 
     view;
     busy = false;
     failure;
     skip = 0;
+    // The term the table is narrowed by, once the user stops typing.
+    searchTerm = '';
+    searchTimer;
 
     connectedCallback() {
         this.load();
+    }
+
+    disconnectedCallback() {
+        window.clearTimeout(this.searchTimer);
+    }
+
+    /** Puts the cursor in the search box, for a host that opens the list to choose from it. */
+    @api
+    focusSearch() {
+        const box = this.template.querySelector('[data-id="search"]');
+        if (box) {
+            box.focus();
+        }
     }
 
     /** Loads the current page again. */
@@ -54,7 +93,8 @@ export default class ReformList extends NavigationMixin(LightningElement) {
         try {
             // A page size set in markup arrives as text.
             const pageSize = Number(this.pageSize) || undefined;
-            this.view = await listPage({ blueprint: this.blueprint, pageSize, skip: this.skip });
+            const search = this.searchTerm || undefined;
+            this.view = await listPage({ blueprint: this.blueprint, pageSize, skip: this.skip, search });
             this.failure = undefined;
         } catch (error) {
             this.failure = messageOf(error);
@@ -74,8 +114,45 @@ export default class ReformList extends NavigationMixin(LightningElement) {
             .map((column, index) => ({ ...column, key: `c${index}` }));
     }
 
+    // Opening in place, the column a person clicks: the first that opens a record, else the first.
+    get linkKey() {
+        const columns = this.usableColumns;
+        const opening = columns.find((column) => column.opens);
+        return (opening || columns[0] || {}).key;
+    }
+
+    // The columns drawn: all that are usable, or the first few when the list is limited.
+    get shownColumns() {
+        const columns = this.usableColumns;
+        const limit = Number(this.columnLimit) || 0;
+        if (limit <= 0) {
+            return columns;
+        }
+        const linkKey = this.openInPlace ? this.linkKey : undefined;
+        return columns.filter((column, index) => index < limit || column.key === linkKey);
+    }
+
     get columns() {
-        const drawn = this.usableColumns.map((column) => {
+        const linkKey = this.openInPlace ? this.linkKey : undefined;
+        const drawn = this.shownColumns.map((column) => {
+            if (column.key === linkKey) {
+                // Clicking the name opens the row in place, as the row's Open does.
+                return {
+                    label: column.label,
+                    fieldName: column.key,
+                    type: 'button',
+                    typeAttributes: { label: { fieldName: column.key }, name: 'open', variant: 'base' }
+                };
+            }
+            if (column.opens && !this.openInPlace) {
+                // A link to the record the column opens, showing the column's value.
+                return {
+                    label: column.label,
+                    fieldName: `${column.key}_link`,
+                    type: 'url',
+                    typeAttributes: { label: { fieldName: column.key }, target: '_self' }
+                };
+            }
             const type = COLUMN_TYPES[column.dataType] || 'text';
             const definition = { label: column.label, fieldName: column.key, type };
             if (column.dataType === 'DATETIME') {
@@ -83,7 +160,7 @@ export default class ReformList extends NavigationMixin(LightningElement) {
             }
             return definition;
         });
-        const actions = [{ label: 'Open', name: 'open' }];
+        const actions = [{ label: this.openLabel || 'Open', name: 'open' }];
         if (this.view && this.view.canEdit) {
             actions.push({ label: 'Edit', name: 'edit' });
         }
@@ -105,6 +182,14 @@ export default class ReformList extends NavigationMixin(LightningElement) {
                 const value = row[column.name];
                 // The platform stores 25 for 25%; the table's percent type wants 0.25.
                 drawn[column.key] = column.dataType === 'PERCENT' && typeof value === 'number' ? value / 100 : value;
+                if (column.opens) {
+                    const target = row[column.opens];
+                    drawn[`${column.key}_link`] = target ? `/${target}` : undefined;
+                    // The first column that opens a record decides where the row's Open goes.
+                    if (target && !drawn.openId) {
+                        drawn.openId = target;
+                    }
+                }
             });
             return drawn;
         });
@@ -160,6 +245,29 @@ export default class ReformList extends NavigationMixin(LightningElement) {
         return !!this.view && this.view.total > this.view.pageSize;
     }
 
+    get showSearch() {
+        return !this.hideSearch;
+    }
+
+    get emptyText() {
+        return this.searchTerm ? 'Nothing matches the search.' : 'Nothing to show yet.';
+    }
+
+    // A new term goes back to the first page, after a pause in the typing.
+    handleSearch(event) {
+        const term = ((event.detail && event.detail.value) || '').trim();
+        window.clearTimeout(this.searchTimer);
+        // eslint-disable-next-line @lwc/lwc/no-async-operation
+        this.searchTimer = window.setTimeout(() => {
+            if (term === this.searchTerm) {
+                return;
+            }
+            this.searchTerm = term;
+            this.skip = 0;
+            this.load();
+        }, SEARCH_DELAY);
+    }
+
     handleNew() {
         this.dispatchEvent(new CustomEvent('new'));
     }
@@ -176,8 +284,13 @@ export default class ReformList extends NavigationMixin(LightningElement) {
 
     async handleRowAction(event) {
         const { action, row } = event.detail;
-        if (action.name === 'open') {
-            this[NavigationMixin.Navigate]({ type: 'standard__recordPage', attributes: { recordId: row.Id, actionName: 'view' } });
+        if (action.name === 'open' && this.openInPlace) {
+            const name = this.linkKey ? row[this.linkKey] : undefined;
+            this.dispatchEvent(new CustomEvent('open', { detail: { recordId: row.Id, openId: row.openId, name } }));
+        } else if (action.name === 'open') {
+            // A row of a junction object opens the record its open column links to, not itself.
+            const recordId = row.openId || row.Id;
+            this[NavigationMixin.Navigate]({ type: 'standard__recordPage', attributes: { recordId, actionName: 'view' } });
         } else if (action.name === 'edit') {
             this.dispatchEvent(new CustomEvent('edit', { detail: { recordId: row.Id } }));
         } else if (action.name === 'delete') {

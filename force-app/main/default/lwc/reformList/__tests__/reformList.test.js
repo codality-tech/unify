@@ -80,6 +80,7 @@ describe('c-reform-list', () => {
             document.body.removeChild(document.body.firstChild);
         }
         jest.clearAllMocks();
+        jest.useRealTimers();
     });
 
     it('draws the columns the blueprint got right and reports the ones it did not', async () => {
@@ -146,6 +147,103 @@ describe('c-reform-list', () => {
         expect(navigatedTo).toHaveBeenCalledWith({ type: 'standard__recordPage', attributes: { recordId: '006B', actionName: 'view' } });
     });
 
+    it('links a column that opens a record, and opens a row there', async () => {
+        listPage.mockResolvedValue(
+            view({
+                objectName: 'AccountContactRelation',
+                columns: [
+                    { name: 'Contact.Account.Name', label: 'Person', dataType: 'STRING', problems: [], opens: 'Contact.AccountId' },
+                    { name: 'Roles', label: 'Roles', dataType: 'MULTIPICKLIST', problems: [] }
+                ],
+                rows: [
+                    { Id: '07kA', 'Contact.Account.Name': 'Elena Rivera', 'Contact.AccountId': '001A', Roles: 'Client' },
+                    { Id: '07kB', 'Contact.Account.Name': null, 'Contact.AccountId': null, Roles: null }
+                ]
+            })
+        );
+        const element = await mount();
+        const table = element.shadowRoot.querySelector('lightning-datatable');
+
+        expect(table.columns[0]).toEqual({ label: 'Person', fieldName: 'c0_link', type: 'url', typeAttributes: { label: { fieldName: 'c0' }, target: '_self' } });
+        expect(table.data).toEqual([
+            { Id: '07kA', c0: 'Elena Rivera', c0_link: '/001A', openId: '001A', c1: 'Client' },
+            { Id: '07kB', c0: null, c0_link: undefined, c1: null }
+        ]);
+
+        rowAction(element, 'open', table.data[0]);
+        expect(navigatedTo).toHaveBeenLastCalledWith({ type: 'standard__recordPage', attributes: { recordId: '001A', actionName: 'view' } });
+
+        // A row whose lookup is empty opens itself.
+        rowAction(element, 'open', table.data[1]);
+        expect(navigatedTo).toHaveBeenLastCalledWith({ type: 'standard__recordPage', attributes: { recordId: '07kB', actionName: 'view' } });
+    });
+
+    it('draws only the first columns when limited, keeping the one a row opens by', async () => {
+        listPage.mockResolvedValue(
+            view({
+                columns: [
+                    { name: 'Code__c', label: 'Code', dataType: 'STRING', problems: [] },
+                    { name: 'Level__c', label: 'Level', dataType: 'PICKLIST', problems: [] },
+                    { name: 'Firm_Code__c', label: 'Firm', dataType: 'STRING', problems: [] },
+                    { name: 'Parent.Name', label: 'Under', dataType: 'STRING', problems: [], opens: 'ParentId' }
+                ],
+                rows: [{ Id: '0ZbA', Code__c: 'ALPHA-ENSEMBLE', Level__c: 'Team', Firm_Code__c: 'ALPHA', 'Parent.Name': 'Alpha', ParentId: '0ZbP' }]
+            })
+        );
+        const limited = await mount({ columnLimit: '2' });
+        expect(limited.shadowRoot.querySelector('lightning-datatable').columns.map((column) => column.label)).toEqual(['Code', 'Level', undefined]);
+
+        const inPlace = await mount({ columnLimit: 2, openInPlace: true });
+        expect(inPlace.shadowRoot.querySelector('lightning-datatable').columns.map((column) => column.label)).toEqual(['Code', 'Level', 'Under', undefined]);
+
+        const unlimited = await mount();
+        expect(unlimited.shadowRoot.querySelector('lightning-datatable').columns).toHaveLength(5);
+    });
+
+    it('opens in place for a host that moves to the record', async () => {
+        listPage.mockResolvedValue(
+            view({
+                columns: [
+                    { name: 'Roles', label: 'Roles', dataType: 'MULTIPICKLIST', problems: [] },
+                    { name: 'Contact.Account.Name', label: 'Person', dataType: 'STRING', problems: [], opens: 'Contact.AccountId' }
+                ],
+                rows: [{ Id: '07kA', Roles: 'Client', 'Contact.Account.Name': 'Elena Rivera', 'Contact.AccountId': '001A' }]
+            })
+        );
+        const element = await mount({ openInPlace: true });
+        const opened = jest.fn();
+        element.addEventListener('open', opened);
+        const table = element.shadowRoot.querySelector('lightning-datatable');
+
+        // The column that opens a record is the one to click, even when it is not the first.
+        expect(table.columns[0]).toEqual({ label: 'Roles', fieldName: 'c0', type: 'text' });
+        expect(table.columns[1]).toEqual({
+            label: 'Person',
+            fieldName: 'c1',
+            type: 'button',
+            typeAttributes: { label: { fieldName: 'c1' }, name: 'open', variant: 'base' }
+        });
+
+        rowAction(element, 'open', table.data[0]);
+
+        expect(opened).toHaveBeenCalledTimes(1);
+        expect(opened.mock.calls[0][0].detail).toEqual({ recordId: '07kA', openId: '001A', name: 'Elena Rivera' });
+        expect(navigatedTo).not.toHaveBeenCalled();
+    });
+
+    it('with no column that opens a record, the first is the one to click in place', async () => {
+        const element = await mount({ openInPlace: true });
+        const opened = jest.fn();
+        element.addEventListener('open', opened);
+        const table = element.shadowRoot.querySelector('lightning-datatable');
+
+        expect(table.columns[0].type).toBe('button');
+        expect(table.columns[1].type).toBe('text');
+        rowAction(element, 'open', table.data[0]);
+
+        expect(opened.mock.calls[0][0].detail).toEqual({ recordId: '006A', openId: undefined, name: 'First' });
+    });
+
     it('asks its host for a new record or an edit', async () => {
         const element = await mount();
         const asked = jest.fn();
@@ -206,5 +304,47 @@ describe('c-reform-list', () => {
         await element.refresh();
 
         expect(listPage).toHaveBeenCalledTimes(2);
+    });
+    it("calls the row's Open what its host asks", async () => {
+        const element = await mount({ openInPlace: true, openLabel: 'Choose' });
+        const actions = element.shadowRoot.querySelector('lightning-datatable').columns.find((column) => column.type === 'action');
+
+        expect(actions.typeAttributes.rowActions[0]).toEqual({ label: 'Choose', name: 'open' });
+    });
+    it('offers a search box unless its host leaves it out', async () => {
+        const shown = await mount();
+        expect(shown.shadowRoot.querySelector('[data-id="search"]').type).toBe('search');
+
+        const hidden = await mount({ hideSearch: true });
+        expect(hidden.shadowRoot.querySelector('[data-id="search"]')).toBeNull();
+    });
+
+    it('asks again with the term, after a pause, from the first page', async () => {
+        jest.useFakeTimers();
+        const element = await mount();
+        listPage.mockResolvedValue(view({ skip: 2 }));
+        element.shadowRoot.querySelector('[data-id="next"]').click();
+        await flush();
+        expect(listPage).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, pageSize: 2, skip: 2 });
+
+        const box = element.shadowRoot.querySelector('[data-id="search"]');
+        box.dispatchEvent(new CustomEvent('change', { detail: { value: 'Ad' } }));
+        box.dispatchEvent(new CustomEvent('change', { detail: { value: 'Ada ' } }));
+        expect(listPage).toHaveBeenCalledTimes(2);
+
+        listPage.mockResolvedValue(view({ rows: [], total: 0 }));
+        jest.advanceTimersByTime(350);
+        await flush();
+
+        expect(listPage).toHaveBeenCalledTimes(3);
+        expect(listPage).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, pageSize: 2, skip: 0, search: 'Ada' });
+        expect(element.shadowRoot.querySelector('[data-id="empty"]').textContent.trim()).toBe('Nothing matches the search.');
+
+        // An empty box lists everything again.
+        listPage.mockResolvedValue(view());
+        box.dispatchEvent(new CustomEvent('change', { detail: { value: '' } }));
+        jest.advanceTimersByTime(350);
+        await flush();
+        expect(listPage).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, pageSize: 2, skip: 0 });
     });
 });

@@ -1,8 +1,12 @@
 import { createElement } from 'lwc';
 import ReformEntry from 'c/reformEntry';
 import computeForm from '@salesforce/apex/ReformApi.form';
+import listPage from '@salesforce/apex/ReformApi.table';
 
 jest.mock('@salesforce/apex/ReformApi.form', () => ({ default: jest.fn() }), { virtual: true });
+// The table a lookup's record is chosen from is Reform's own list.
+jest.mock('@salesforce/apex/ReformApi.table', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.remove', () => ({ default: jest.fn() }), { virtual: true });
 
 const BLUEPRINT = { sobjectName: 'Opportunity' };
 const DEAL_ID = '006000000000001AAA';
@@ -59,6 +63,39 @@ function inputFor(element, field) {
     return element.shadowRoot.querySelector(`[data-field="${field}"]`);
 }
 
+const COMPANIES = {
+    label: 'Account',
+    pluralLabel: 'Accounts',
+    problems: [],
+    columns: [{ name: 'Name', label: 'Account', dataType: 'STRING', problems: [], opens: 'Id' }],
+    rows: [{ Id: '001000000000002AAA', Name: 'Acme' }],
+    total: 1,
+    pageSize: 5,
+    skip: 0,
+    canCreate: true,
+    canEdit: false,
+    canDelete: false
+};
+
+// The deal form with an account lookup that offers a table of companies to choose from.
+function withPick(overrides = {}) {
+    const offered = view();
+    offered.parts[4] = part({
+        name: 'AccountId',
+        label: 'Account',
+        dataType: 'REFERENCE',
+        lookupTo: 'Account',
+        value: null,
+        pickBlueprint: 'companies',
+        ...overrides
+    });
+    return offered;
+}
+
+function choose(element, recordId, name) {
+    element.shadowRoot.querySelector('[data-id="pick-list"]').dispatchEvent(new CustomEvent('open', { detail: { recordId, openId: recordId, name } }));
+}
+
 function change(input, detail) {
     input.dispatchEvent(new CustomEvent('change', { detail }));
 }
@@ -66,6 +103,7 @@ function change(input, detail) {
 describe('c-reform-entry', () => {
     beforeEach(() => {
         computeForm.mockResolvedValue(view());
+        listPage.mockResolvedValue(COMPANIES);
     });
 
     afterEach(() => {
@@ -308,5 +346,117 @@ describe('c-reform-entry', () => {
         element.shadowRoot.querySelector('[data-id="cancel"]').click();
 
         expect(cancelled).toHaveBeenCalledTimes(1);
+    });
+    it("offers a table to choose a lookup's record from only where the blueprint names one", async () => {
+        const plain = await mount();
+        expect(plain.shadowRoot.querySelector('[data-id="pick"]')).toBeNull();
+
+        computeForm.mockResolvedValue(withPick({ readOnly: true }));
+        const locked = await mount();
+        expect(locked.shadowRoot.querySelector('[data-id="pick"]')).toBeNull();
+
+        computeForm.mockResolvedValue(withPick());
+        const offered = await mount();
+        expect(offered.shadowRoot.querySelector('[data-id="pick"]').label).toBe('Choose from a list');
+        expect(offered.shadowRoot.querySelector('c-reform-list')).toBeNull();
+        expect(listPage).not.toHaveBeenCalled();
+    });
+
+    it('draws the table under the lookup, and a row chosen fills it and closes the table', async () => {
+        computeForm.mockResolvedValue(withPick());
+        const element = await mount();
+
+        element.shadowRoot.querySelector('[data-id="pick"]').click();
+        await flush();
+        const list = element.shadowRoot.querySelector('[data-id="pick-list"]');
+        expect(list.blueprint).toEqual({ name: 'companies', updateable: false, deleteable: false });
+        expect(Number(list.pageSize)).toBe(5);
+        expect(list.openInPlace).toBe(true);
+        expect(list.openLabel).toBe('Choose');
+        expect(list.hideSearch).toBe(false);
+        expect(list.shadowRoot.querySelector('[data-id="search"]')).not.toBeNull();
+        expect(listPage).toHaveBeenCalledWith({ blueprint: { name: 'companies', updateable: false, deleteable: false }, pageSize: 5, skip: 0 });
+
+        choose(element, '001000000000002AAA', 'Acme');
+        await flush();
+
+        expect(element.shadowRoot.querySelector('c-reform-list')).toBeNull();
+        expect(element.shadowRoot.querySelector('lightning-record-picker')).toBeNull();
+        expect(element.shadowRoot.querySelector('[data-id="picked"]').label).toBe('Acme');
+        await element.save();
+        expect(computeForm).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, values: { AccountId: '001000000000002AAA' }, save: true });
+    });
+
+    it('asks again at once when the record chosen is one the blueprint depends on', async () => {
+        computeForm.mockResolvedValue(withPick({ reactive: true }));
+        const element = await mount();
+        element.shadowRoot.querySelector('[data-id="pick"]').click();
+        await flush();
+
+        choose(element, '001000000000002AAA', 'Acme');
+        await flush();
+
+        expect(computeForm).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, values: { AccountId: '001000000000002AAA' }, save: false });
+    });
+
+    it('closes the table without choosing, and goes back to picking when the choice is removed', async () => {
+        computeForm.mockResolvedValue(withPick());
+        const element = await mount();
+        element.shadowRoot.querySelector('[data-id="pick"]').click();
+        await flush();
+
+        element.shadowRoot.querySelector('[data-id="pick-close"]').click();
+        await flush();
+        expect(element.shadowRoot.querySelector('c-reform-list')).toBeNull();
+        expect(element.shadowRoot.querySelector('[data-id="picked"]')).toBeNull();
+
+        element.shadowRoot.querySelector('[data-id="pick"]').click();
+        await flush();
+        choose(element, '001000000000002AAA', 'Acme');
+        await flush();
+        element.shadowRoot.querySelector('[data-id="picked"]').dispatchEvent(new CustomEvent('remove'));
+        await flush();
+
+        expect(element.shadowRoot.querySelector('lightning-record-picker')).not.toBeNull();
+        await element.save();
+        expect(computeForm).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, values: {}, save: true });
+    });
+
+    it("asks its host for a new record from the table's New, and takes it back once saved", async () => {
+        computeForm.mockResolvedValue(withPick());
+        const element = await mount();
+        const asked = jest.fn();
+        element.addEventListener('newrecord', asked);
+        element.shadowRoot.querySelector('[data-id="pick"]').click();
+        await flush();
+
+        element.shadowRoot.querySelector('[data-id="pick-list"]').dispatchEvent(new CustomEvent('new'));
+        await flush();
+
+        expect(asked.mock.calls[0][0].detail).toEqual({
+            field: 'AccountId',
+            blueprint: { name: 'companies', updateable: false, deleteable: false },
+            label: 'New Account'
+        });
+        expect(element.shadowRoot.querySelector('c-reform-list')).toBeNull();
+
+        element.usePickedRecord('AccountId', '001000000000003AAA', 'Globex');
+        await flush();
+        expect(element.shadowRoot.querySelector('[data-id="picked"]').label).toBe('Globex');
+        await element.save();
+        expect(computeForm).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, values: { AccountId: '001000000000003AAA' }, save: true });
+    });
+
+    it('names what it saved, from the first two text values', async () => {
+        const saved = view({ recordId: DEAL_ID });
+        saved.parts[0] = part({ name: 'Name', label: 'Name', dataType: 'STRING', value: 'Big deal' });
+        computeForm.mockResolvedValue(saved);
+        const element = await mount();
+        const heard = jest.fn();
+        element.addEventListener('saved', heard);
+
+        await element.save();
+
+        expect(heard.mock.calls[0][0].detail).toEqual({ recordId: DEAL_ID, name: 'Big deal' });
     });
 });

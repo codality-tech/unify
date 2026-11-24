@@ -39,7 +39,7 @@ public class ReformView {
     /** For a picklist: the active values to choose from. */
     @AuraEnabled
     public List<Choice> options;
-    /** For a lookup: the API name of the object it points at (the first, when it can point at several). */
+    /** For a lookup: the API name of the object it points at (when it can point at several, the blueprint's lookupTo, else the first). */
     @AuraEnabled
     public String lookupTo;
     /**
@@ -51,6 +51,12 @@ public class ReformView {
     public String createBlueprint;
     @AuraEnabled
     public String createLabel;
+    /**
+     * For a lookup whose record can be chosen from a table: the stored blueprint that lists the
+     * records it may hold. A component draws that list under the lookup, and a row chosen fills it.
+     */
+    @AuraEnabled
+    public String pickBlueprint;
 
     /** Heading or rich text, with its merge fields filled in. */
     @AuraEnabled
@@ -92,6 +98,12 @@ public class ReformView {
     public String name;
     @AuraEnabled
     public String dataType;
+    /**
+     * For a column the blueprint marks open: the key in each row of the Id of the record the column
+     * opens (AccountId for Account.Name, Id for a field of the row itself). Null otherwise.
+     */
+    @AuraEnabled
+    public String opens;
   }
 
   public class Table {

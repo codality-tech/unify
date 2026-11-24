@@ -29,12 +29,20 @@ const INPUT_SELECTOR = 'lightning-input, lightning-textarea, lightning-combobox,
  * This component draws that, remembers what the user has changed, and asks again when a field the
  * blueprint's rules or text depend on (a "reactive" field) changes. Nothing is saved until Save.
  *
- * Fires `saved` with { recordId } after a save, and `cancel` when the user backs out.
+ * Fires `saved` with { recordId, name } after a save (name: the first two text values, such as a
+ * first and last name), and `cancel` when the user backs out.
  *
  * A lookup whose blueprint element can make its record offers "New ..." beside the picker. That
  * fires `createrecord` with { field, blueprint, label } for the host to collect the new record's
  * values in a form of its own; the host hands them back with useNewRecord(), and they are saved with
  * this record. Nothing is saved before this form's Save.
+ *
+ * A lookup whose element names a table to pick from offers "Choose from a list". The table is a
+ * c-reform-list of that stored blueprint, drawn under the field, and choosing a row fills the lookup.
+ * The table offers New when its blueprint and the user allow it. That fires `newrecord` with
+ * { field, blueprint, label } for the host to show the new record's form; the record is saved there,
+ * on its own and before this one (a user, a setup object, cannot be saved with an ordinary record),
+ * and the host hands it back with usePickedRecord().
  */
 export default class ReformEntry extends LightningElement {
     /** The blueprint: a definition, { name } of a stored one, or both. */
@@ -51,6 +59,13 @@ export default class ReformEntry extends LightningElement {
     changes = {};
     // What to call each record to be made, by its lookup's API name.
     made = {};
+    // What to call each record chosen from a lookup's table, by the lookup's API name.
+    picked = {};
+    // The lookup whose table is open, and the blueprint that table is drawn from.
+    picking;
+    pickList;
+    // True from opening a table until its search box has the cursor.
+    focusPick = false;
     loadedRecordId;
     recomputeTimer;
     // Each request gets a number; an answer to anything but the latest is dropped.
@@ -66,7 +81,7 @@ export default class ReformEntry extends LightningElement {
         const changed = value !== this.loadedRecordId;
         this.loadedRecordId = value;
         if (changed && this.connected) {
-            this.changes = {};
+            this.forgetChanges();
             this.compute(false);
         }
     }
@@ -104,11 +119,24 @@ export default class ReformEntry extends LightningElement {
         return { values: { ...this.changes }, summary: this.summary };
     }
 
+    /** Fills a lookup with a record saved elsewhere, such as one made from its table's New. */
+    @api
+    usePickedRecord(field, recordId, name) {
+        this.choose(field, recordId, name);
+    }
+
     /** Makes the record a lookup points at from these values, when this form is saved. */
     @api
     useNewRecord(field, values, summary) {
         this.changes = { ...this.changes, [field]: { create: { ...values } } };
         this.made = { ...this.made, [field]: summary };
+    }
+
+    forgetChanges() {
+        this.changes = {};
+        this.made = {};
+        this.picked = {};
+        this.closePick();
     }
 
     reportValidity() {
@@ -132,11 +160,10 @@ export default class ReformEntry extends LightningElement {
             this.failure = undefined;
             this.view = view;
             if (save) {
-                this.changes = {};
-                this.made = {};
+                this.forgetChanges();
                 this.loadedRecordId = view.recordId;
                 this.dispatchEvent(new ShowToastEvent({ title: `${view.label} saved`, variant: 'success' }));
-                this.dispatchEvent(new CustomEvent('saved', { detail: { recordId: view.recordId } }));
+                this.dispatchEvent(new CustomEvent('saved', { detail: { recordId: view.recordId, name: this.typedName } }));
             }
             return view;
         } catch (error) {
@@ -171,24 +198,97 @@ export default class ReformEntry extends LightningElement {
         );
     }
 
-    handleRemoveMade(event) {
+    // Takes back a record to be made, or one chosen from a table: the lookup holds what it held.
+    handleRemoveChosen(event) {
         const field = event.target.dataset.field;
         const changes = { ...this.changes };
         delete changes[field];
         const made = { ...this.made };
         delete made[field];
+        const picked = { ...this.picked };
+        delete picked[field];
         this.changes = changes;
         this.made = made;
+        this.picked = picked;
+    }
+
+    // Opens the lookup's table under it, or closes it when it is open. The table may list and, where
+    // its blueprint and the user allow, offer New; it does not edit or delete.
+    handleOpenPick(event) {
+        const field = event.target.dataset.field;
+        if (this.picking === field) {
+            this.closePick();
+            return;
+        }
+        const part = this.view.parts.find((each) => each.name === field);
+        this.pickList = { name: part.pickBlueprint, updateable: false, deleteable: false };
+        this.picking = field;
+        this.focusPick = true;
+    }
+
+    renderedCallback() {
+        if (this.focusPick) {
+            const list = this.template.querySelector('[data-id="pick-list"]');
+            if (list) {
+                this.focusPick = false;
+                list.focusSearch();
+            }
+        }
+    }
+
+    // A row chosen from the table fills the lookup, as a record picked by search would.
+    handlePick(event) {
+        const { recordId, name } = event.detail;
+        this.choose(event.target.dataset.field, recordId, name);
+    }
+
+    // New in the table: the host shows the new record's form and saves it on its own.
+    handlePickNew(event) {
+        const field = event.target.dataset.field;
+        const part = this.view.parts.find((each) => each.name === field);
+        this.closePick();
+        this.dispatchEvent(
+            new CustomEvent('newrecord', {
+                detail: { field, blueprint: { name: part.pickBlueprint, updateable: false, deleteable: false }, label: `New ${part.label}` }
+            })
+        );
+    }
+
+    choose(field, recordId, name) {
+        this.changes = { ...this.changes, [field]: recordId };
+        const made = { ...this.made };
+        delete made[field];
+        this.made = made;
+        this.picked = { ...this.picked, [field]: name || recordId };
+        this.closePick();
+        const part = this.view ? this.view.parts.find((each) => each.name === field) : undefined;
+        if (part && part.reactive) {
+            window.clearTimeout(this.recomputeTimer);
+            this.compute(false);
+        }
+    }
+
+    handleClosePick() {
+        this.closePick();
+    }
+
+    closePick() {
+        this.picking = undefined;
+        this.pickList = undefined;
     }
 
     // A short name for what has been entered: the first two text values on show, such as a first
     // and last name.
     get summary() {
+        return this.typedName || `New ${this.view ? this.view.label : 'record'}`;
+    }
+
+    get typedName() {
         const texts = this.parts
             .filter((part) => part.isInput && part.inputType === 'text' && part.value)
             .slice(0, 2)
             .map((part) => part.value);
-        return texts.length ? texts.join(' ') : `New ${this.view ? this.view.label : 'record'}`;
+        return texts.length ? texts.join(' ') : undefined;
     }
 
     handleSave() {
@@ -234,11 +334,11 @@ export default class ReformEntry extends LightningElement {
         return this.view.parts
             .map((part, index) => ({ part, index }))
             .filter(({ part }) => part.visible)
-            .map(({ part, index }) => drawable(part, index, this.changes, this.made));
+            .map(({ part, index }) => drawable(part, index, this.changes, this.made, this.picked, this.picking));
     }
 }
 
-function drawable(part, index, changes, made) {
+function drawable(part, index, changes, made, picked, picking) {
     const type = part.dataType;
     const isField = part.kind === 'FIELD';
     // What the user typed stays on screen while a recompute is in flight.
@@ -249,6 +349,7 @@ function drawable(part, index, changes, made) {
     const isLongText = isField && type === 'TEXTAREA';
     const isCheckbox = isField && type === 'BOOLEAN';
     const isMade = isLookup && part.name in made;
+    const isPicked = isLookup && !isMade && part.name in picked;
     return {
         key: `${index}-${part.name || part.kind}`,
         cellClass: `slds-col slds-size_1-of-1 slds-medium-size_${part.width}-of-12 slds-p-bottom_small`,
@@ -264,10 +365,14 @@ function drawable(part, index, changes, made) {
         selected: typeof value === 'string' && value ? value.split(';') : [],
         lookupValue: typeof value === 'string' && value ? value : undefined,
         lookupTo: part.lookupTo,
-        isMade,
-        madeSummary: isMade ? made[part.name] : undefined,
+        // A record to be made, or one chosen from a table, is shown as a pill in the picker's place.
+        isChosen: isMade || isPicked,
+        chosenId: isMade ? 'made' : 'picked',
+        chosenName: isMade ? made[part.name] : picked[part.name],
         canMake: isLookup && !!part.createBlueprint && !part.readOnly,
         createLabel: part.createLabel,
+        canPick: isLookup && !!part.pickBlueprint && !part.readOnly,
+        isPicking: isLookup && picking === part.name,
         options: part.options || [],
         kind: type,
         inputType: INPUT_TYPES[type] || 'text',

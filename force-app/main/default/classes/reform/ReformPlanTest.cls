@@ -145,6 +145,105 @@ private class ReformPlanTest {
   }
 
   @IsTest
+  static void aColumnMarkedOpenOpensTheRecordItsPathReaches() {
+    ReformPlan plan = planFor(
+      '{"sobjectName":"Contact","columns":[' +
+        '{"name":"Account.Name","open":true},' +
+        '{"name":"Account.Owner.Name","open":true},' +
+        '{"name":"LastName","open":true},' +
+        '{"name":"Title"}]}'
+    );
+
+    Assert.isTrue(plan.allProblems().isEmpty(), String.join(plan.allProblems(), ' | '));
+    Assert.areEqual('AccountId', plan.columns[0].opens.name(), 'through a lookup: the record the lookup names');
+    Assert.areEqual('Account.OwnerId', plan.columns[1].opens.name(), 'through two: the record the last one names');
+    Assert.areEqual('Id', plan.columns[2].opens.name(), 'a field of the row opens the row');
+    Assert.isNull(plan.columns[3].opens, 'a column not marked opens nothing');
+  }
+
+  @IsTest
+  static void lookupToChoosesAmongWhatALookupPointsAt() {
+    ReformPlan plan = planFor(
+      '{"sobjectName":"Task","elements":[' +
+        '{"field":{"name":"WhoId","lookupTo":"lead"}},' +
+        '{"field":{"name":"WhatId","lookupTo":"Contact"}},' +
+        '{"field":{"name":"Subject","lookupTo":"Lead"}}]}'
+    );
+
+    Assert.areEqual(Lead.SObjectType, plan.parts[0].lookupTo, 'one of the objects the lookup points at, in any case');
+    Assert.isTrue(plan.parts[0].problems.isEmpty(), String.join(plan.parts[0].problems, ' | '));
+    Assert.isNull(plan.parts[1].lookupTo);
+    Assert.isTrue(String.join(plan.parts[1].problems, ' ').contains('not at Contact (lookupTo)'), String.join(plan.parts[1].problems, ' | '));
+    Assert.isTrue(String.join(plan.parts[2].problems, ' ').contains('is not a lookup'), String.join(plan.parts[2].problems, ' | '));
+  }
+
+  private static void store(String apiName, String objectName) {
+    insert new Reform_Blueprint__c(Name = apiName, Api_Name__c = apiName, Sobject_Name__c = objectName);
+  }
+
+  private static String problemsOf(ReformPlan.Part part) {
+    return String.join(part.problems, ' | ');
+  }
+
+  @IsTest
+  static void aLookupPicksFromAStoredTableOfTheObjectItTakes() {
+    store('companies', 'Account');
+    store('people', 'Contact');
+    store('leads', 'Lead');
+    ReformPlan plan = planFor(
+      '{"sobjectName":"Task","elements":[' +
+        '{"field":{"name":"WhatId","pick":"companies"}},' +
+        '{"field":{"name":"WhoId","pick":{"blueprint":"people"}}}]}'
+    );
+    ReformPlan chosen = planFor('{"sobjectName":"Task","elements":[{"field":{"name":"WhoId","lookupTo":"Lead","pick":"LEADS"}}]}');
+
+    Assert.isTrue(plan.allProblems().isEmpty(), String.join(plan.allProblems(), ' | '));
+    Assert.areEqual('companies', plan.parts[0].pickBlueprint);
+    Assert.areEqual(Account.SObjectType, plan.parts[0].picks);
+    Assert.areEqual(Contact.SObjectType, plan.parts[1].picks, 'a lookup to several objects takes any of them');
+    Assert.isTrue(chosen.allProblems().isEmpty(), String.join(chosen.allProblems(), ' | '));
+    Assert.areEqual(Lead.SObjectType, chosen.parts[0].picks, 'the name is matched in any case');
+  }
+
+  @IsTest
+  static void aPickThatCannotFillTheLookupSaysWhy() {
+    store('people', 'Contact');
+    ReformPlan plan = planFor(
+      '{"sobjectName":"Task","elements":[' +
+        '{"field":{"name":"Subject","pick":"people"}},' +
+        '{"field":{"name":"CreatedById","pick":"no_such_blueprint"}},' +
+        '{"field":{"name":"OwnerId","pick":{}}},' +
+        '{"field":{"name":"WhatId","pick":"people"}},' +
+        '{"field":{"name":"WhoId","lookupTo":"Lead","pick":"people"}}]}'
+    );
+
+    Assert.isTrue(problemsOf(plan.parts[0]).contains('is not a lookup'), problemsOf(plan.parts[0]));
+    Assert.isTrue(problemsOf(plan.parts[1]).contains('There is no stored blueprint named no_such_blueprint'), problemsOf(plan.parts[1]));
+    Assert.isTrue(problemsOf(plan.parts[2]).contains('needs the name of a stored blueprint'), problemsOf(plan.parts[2]));
+    Assert.isTrue(problemsOf(plan.parts[3]).endsWith('(pick)'), 'a lookup that takes no contact: ' + problemsOf(plan.parts[3]));
+    Assert.isTrue(problemsOf(plan.parts[4]).endsWith('(pick)'), 'WhoId takes a contact, but lookupTo chose leads: ' + problemsOf(plan.parts[4]));
+    for (ReformPlan.Part part : plan.parts) {
+      Assert.isNull(part.pickBlueprint, 'a pick with a problem offers no table');
+    }
+  }
+
+  @IsTest
+  static void aStoredBlueprintWhosePickCannotFillTheLookupIsNotSaved() {
+    store('people', 'Contact');
+    try {
+      insert new Reform_Blueprint__c(
+        Name = 'deals',
+        Api_Name__c = 'deals',
+        Sobject_Name__c = 'Opportunity',
+        Elements__c = '[{"field":{"name":"AccountId","pick":"people"}}]'
+      );
+      Assert.fail('A blueprint with a mistake is not saved');
+    } catch (DmlException refused) {
+      Assert.isTrue(refused.getDmlMessage(0).contains('The blueprint people lists'), refused.getDmlMessage(0));
+    }
+  }
+
+  @IsTest
   static void fixedAndDefaultValuesTakeTheFieldsType() {
     ReformPlan plan = planFor(
       '{"sobjectName":"Opportunity","elements":[' +

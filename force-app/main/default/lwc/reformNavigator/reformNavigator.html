@@ -1,0 +1,100 @@
+<template>
+    <article class="slds-card">
+        <div lwc:if={title} class="slds-card__header">
+            <h2 class="slds-card__header-title" data-id="title">{title}</h2>
+        </div>
+        <div class="slds-card__body slds-card__body_inner slds-is-relative">
+            <lightning-spinner lwc:if={busy} alternative-text="Loading" size="small"></lightning-spinner>
+
+            <div lwc:if={failure} class="slds-notify slds-notify_alert slds-alert_error slds-m-bottom_small" role="alert">
+                <span data-id="failure">{failure}</span>
+            </div>
+
+            <div lwc:if={hasProblems} class="slds-scoped-notification slds-theme_warning slds-m-bottom_small" role="status">
+                <p class="slds-text-title_bold">This structure has mistakes</p>
+                <ul class="slds-list_dotted">
+                    <template for:each={problems} for:item="problem">
+                        <li key={problem} data-id="problem">{problem}</li>
+                    </template>
+                </ul>
+            </div>
+
+            <template lwc:if={ready}>
+                <nav role="navigation" aria-label="Where you are" class="slds-m-bottom_small">
+                    <ol class="slds-breadcrumb slds-list_horizontal slds-wrap">
+                        <template for:each={crumbs} for:item="crumb">
+                            <li key={crumb.key} class="slds-breadcrumb__item">
+                                <a lwc:if={crumb.earlier} href="#" data-index={crumb.index} data-id="crumb" onclick={handleCrumb}>{crumb.text}</a>
+                                <span lwc:else class="slds-p-horizontal_x-small" data-id="here">{crumb.text}</span>
+                            </li>
+                        </template>
+                    </ol>
+                </nav>
+
+                <template lwc:if={atStart}>
+                    <template for:each={startPanel} for:item="panel">
+                        <c-reform-panel
+                            key={panel.key}
+                            blueprint={panel.definition}
+                            page-size={pageSize}
+                            open-in-place
+                            onopen={handleOpenFromStart}
+                            data-id="start"
+                        ></c-reform-panel>
+                    </template>
+                </template>
+
+                <div lwc:if={atRecord} class="slds-grid slds-wrap slds-gutters_small">
+                    <div class="slds-col slds-size_1-of-1 slds-large-size_1-of-3">
+                        <template for:each={upLists} for:item="up">
+                            <div key={up.key} class="slds-box slds-box_x-small slds-m-bottom_small">
+                                <p class="slds-text-title_caps slds-m-bottom_xx-small" data-id="up-title">{up.title}</p>
+                                <c-reform-list
+                                    blueprint={up.definition}
+                                    page-size="1"
+                                    column-limit="2"
+                                    open-in-place
+                                    hide-search
+                                    onopen={handleOpenUp}
+                                    data-index={up.index}
+                                    data-id="up"
+                                ></c-reform-list>
+                            </div>
+                        </template>
+                        <template for:each={forms} for:item="form">
+                            <c-reform-entry
+                                key={form.key}
+                                blueprint={form.definition}
+                                record-id={form.recordId}
+                                onsaved={handleSaved}
+                                oncancel={handleCancel}
+                                data-id="form"
+                            ></c-reform-entry>
+                        </template>
+                    </div>
+                    <div class="slds-col slds-size_1-of-1 slds-large-size_2-of-3">
+                        <template for:each={downPanels} for:item="panel">
+                            <div key={panel.key} class="slds-m-bottom_small">
+                                <c-reform-panel
+                                    blueprint={panel.definition}
+                                    title={panel.title}
+                                    page-size={pageSize}
+                                    open-in-place
+                                    onopen={handleOpenDown}
+                                    data-index={panel.index}
+                                    data-id="down"
+                                ></c-reform-panel>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <ul lwc:if={hasNotes} class="slds-m-top_small slds-text-color_weak">
+                    <template for:each={drawnNotes} for:item="note">
+                        <li key={note} data-id="note">{note}</li>
+                    </template>
+                </ul>
+            </template>
+        </div>
+    </article>
+</template>

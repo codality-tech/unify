@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Structure__c</fullName>
+    <description>For a navigator: the JSON structure it walks, its nodes (each a blueprint) and the edges between them (a lookup from the child to the parent).</description>
+    <externalId>false</externalId>
+    <label>Structure</label>
+    <length>131072</length>
+    <trackTrending>false</trackTrending>
+    <type>LongTextArea</type>
+    <visibleLines>20</visibleLines>
+</CustomField>

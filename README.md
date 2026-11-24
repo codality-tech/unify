@@ -4,7 +4,7 @@ Solutions built with the Injectify framework. Each one is a working piece of an 
 
 The repository has two halves:
 
-- **`force-app/` is the Unify package** (unlocked, namespace `unif`, depending on Injectify): the four solutions, their sample objects and sample metadata, and `Unify`, the application they run on. Its current release is `Unify@0.2.0-1`, built on Injectify 0.4.0; the first was `Unify@0.1.0-1`. `Unify@0.3.0-3` (2026-11-22, a beta, not promoted) adds a lookup that makes its record and an Open action on lists, saves a row whose parent is set once, and ships the `Reform` permission set a user of the components needs.
+- **`force-app/` is the Unify package** (unlocked, namespace `unif`, depending on Injectify): the four solutions, their sample objects and sample metadata, and `Unify`, the application they run on. Its current release is `Unify@0.2.0-1`, built on Injectify 0.4.0; the first was `Unify@0.1.0-1`. `Unify@0.3.0-3` (2026-11-22, a beta, not promoted) adds a lookup that makes its record and an Open action on lists, saves a row whose parent is set once, and ships the `Reform` permission set a user of the components needs. `Unify@0.3.0-8` (2026-11-24, a beta) adds Reform's navigator, `open` columns, `lookupTo`, `columnLimit` on lists, `pick` (a lookup's record chosen from a table) and a search box on every table.
 - **`subscriber/` is an org's own side**, deployed as source and never packaged: the org's entry point (`App`), example classes, the tests that check the framework's guides, and the demo.
 
 Code in the examples below is written as it reads in this repository, without a prefix. In an org that installs the package, the solutions' names carry it: `unif.Cloner.copy(...)`, `unif.RollupHandler`, `unif__Rollup_Rule__mdt`.
@@ -13,7 +13,7 @@ Names written as text (in a rule, a plan, a format, a blueprint or a filter) are
 
 | Solution | What an org calls or uses |
 | --- | --- |
-| Reform | The components `reformPanel` and `reformShowcase`, and `Reform_Blueprint__c` records |
+| Reform | The components `reformPanel`, `reformNavigator` and `reformShowcase`, and `Reform_Blueprint__c` records |
 | Rollup | `RollupHandler`, `Rollups.changed`, `Rollups.guardDelete`, `Rollups.recalculate`, `Rollups.sweep`, `RollupJobs.Nightly`, and `Rollup_Rule__mdt` records |
 | Clone | `Cloner.copy`, the flow action `CloneAction`, and `Clone_Step__mdt` records |
 | Import | `Importer.load`, `Importer.check`, `ImportResult`, the component `importPanel`, and `Import_Format__mdt` records with their columns |
@@ -42,7 +42,7 @@ A blueprint names an object and lists:
 - **elements** of a form: fields, headings, rich text and spacers, each optionally shown only when a rule holds;
 - **columns** of a table, which can cross lookups (`Account.Owner.Name`);
 - **filters** that decide which records the table lists;
-- **parameters**: field values fixed from outside, such as the account a related list belongs to. A fixed value filters the table and is stamped on every record the form saves.
+- **parameters**: field values fixed from outside, such as the account a related list belongs to. A fixed value filters the table and is stamped on every record the form saves. A field no record can be given, such as a user's `UserType`, only filters.
 
 ```json
 {
@@ -79,6 +79,93 @@ A lookup can offer to make the record it points at instead of picking one: a new
 
 `ReformCreateTest` covers each of these.
 
+### A list that leads to the records its rows link
+
+A table of junction rows (an account's contacts, a unit's customers) is a list of links: what the user wants to open is the record a row points at, not the row. A column says so with `open`:
+
+```json
+{ "name": "Contact.Account.Name", "label": "Person", "open": true }
+```
+
+- **The cell is a link** to the record the column's path reaches through its lookups: `Account.Name` opens the `AccountId` record, `Contact.Account.Name` opens the contact's account. A column with no lookup (`Name`) links to the row's own record.
+- **The row's Open goes there too**: to the record of the first column marked `open`, or to the row itself when that lookup is empty. Edit and Delete still act on the row.
+- **The server sends the Id with each row**, under the name the column's `opens` gives (`AccountId`), read in the same query and once however many columns ask for it.
+
+`ReformPlanTest` and `ReformEngineTest` cover the paths and the rows, and the list's Jest tests the link and the Open.
+
+### Searching a table
+
+Every table has a search box above it (a host can leave it out with `hideSearch`; the navigator's record above does). Typing narrows the table, from its first page, a moment after the last key:
+
+- **The table narrowed to the search's Ids.** The term (two characters or more) goes to one search (SOSL, through the framework's `searchQuery`, as the user) over the table's own object and over the object each column's first lookup reaches: Account for `Account.Name`, User for a member row's `BusinessUnitMember.Name` (a lookup to several objects counts for the one its element's `lookupTo` chose). It returns the Ids of at most 2,000 records. The table's own query then keeps the rows found, or whose lookup names a record found (`Id IN (...) OR AccountId IN (...)`), with every filter it already had: the blueprint's filters and fixed values, a related list's parent, a navigator edge's filter. So a list of junction rows is searched by the names of the records they link. A search that finds nothing lists nothing.
+- **The search index lags.** A record made a few seconds ago may not be found yet.
+- **Where the search reaches nothing** (neither the object nor any column's lookup is in the index), the term is looked for with `LIKE '%term%'` on the first text column, or else the name field. This has no lag. With neither, the term is ignored.
+- A term of one character is ignored. `ReformEngineTest` covers the search, rows found through their lookups, the fallback and the filters, and the list's Jest tests the box.
+
+### A lookup to several kinds of record
+
+Some lookups can point at more than one object: a task's `WhoId` (a contact or a lead), a branch unit member's `BusinessUnitMemberId` (a user or a banker). The picker searches one, the first the schema lists, unless the element says which:
+
+```json
+{ "field": { "name": "WhoId", "lookupTo": "Lead" } }
+```
+
+The name is checked when the blueprint is saved: it must be one of the objects the lookup points at, in any case, with or without a namespace.
+
+### A lookup chosen from a table
+
+Searching by name finds a record whose name the user knows. To see the records that may go in a lookup and choose one (the users who can join a team, say), the element names a stored blueprint whose table lists them:
+
+```json
+{ "field": { "name": "BusinessUnitMemberId", "lookupTo": "User", "pick": { "blueprint": "active_users" } } }
+{ "field": { "name": "OwnerId", "pick": "active_users" } }
+```
+
+- **In the form.** "Choose from a list" appears under the picker, beside "New ..." when there is one. It opens the blueprint's table under the field, five rows a page, with its own columns and the rows its fixed values allow: those decide which records are on offer. The cursor goes to the table's search box. Clicking a row's name, or its Choose, fills the lookup and shows the record as a pill; removing the pill goes back to the picker. Close hides the table without choosing.
+- **New in the table.** The table offers New wherever the user may create the object (a stored blueprint cannot switch it off yet), never Edit or Delete. The new record's form takes the place of this one, as for `create`, but it is saved there, on its own, and the lookup is filled with the saved record. It stays saved if the user then cancels this form: a user cannot be deleted, so its username is used up. That is the way to make a user from a lookup: a user is a setup object, and saving one in the same transaction as an ordinary record (a unit's member row) is refused (`MIXED_DML_OPERATION`), so `create` cannot make one. Give the user blueprint's settings as hidden defaults, not fixed values: a fixed value also filters the table, so `IsActive` fixed to `false` would list only inactive users.
+- **Checked when the blueprint is saved.** The field must be a lookup, the named blueprint must be stored, and its object must be one the lookup takes, the one `lookupTo` chose when it names one.
+- **Only where the user may.** The offer is drawn only when the user can change the lookup and read the table's object.
+- **Not handled yet:** `fill` for a pick (a table of one object filling a lookup to another), and picking through a link row's open column: the row chosen is the lookup's record itself. A blueprint cannot pick from itself until it is stored once, since it is checked before it is saved. New in the table needs a host that shows the new record's form: `c-reform-panel` does (and so the navigator's lists do), but the navigator's form of the record it is on does not, as it does not for `create`.
+
+`ReformPlanTest` covers the checks, `ReformEngineTest` the form, and the Jest tests of `reformEntry` and `reformPanel` the table, the choice and New.
+
+### A whole data model on one screen
+
+`c-reform-navigator` walks a **structure**: places (nodes, each a blueprint) and the ways between them (edges, each a lookup from a child's records to its parent's). It shows one record at a time, with its form, the records it belongs to (one per edge up) and the records that belong to it (a list per edge down, with New and Edit as the child's blueprint allows). Opening any of them moves there on the same screen, and a trail at the top goes back to any step. With no record (an app page) it starts with the start node's list; on a record page it starts at that record.
+
+```json
+{
+  "start": "unit",
+  "startFilter": "ParentBranchUnitId = null",
+  "nodes": {
+    "unit": { "blueprint": "units", "label": "Unit" },
+    "member": { "blueprint": "unit_members" },
+    "served": { "blueprint": "unit_customers" },
+    "household": { "blueprint": { "name": "households", "pluralLabel": "Households" } },
+    "account": { "blueprint": "accounts" }
+  },
+  "edges": [
+    { "parent": "unit", "child": "unit", "field": "ParentBranchUnitId", "label": "Units under it" },
+    { "parent": "unit", "child": "member", "field": "BranchUnitId", "label": "Members" },
+    { "parent": "unit", "child": "served", "field": "BranchUnitId", "opens": { "node": "household", "path": "AccountId" } },
+    { "parent": "household", "child": "account", "field": "Primary_Group__c", "label": "Accounts" }
+  ]
+}
+```
+
+- **Pure JSON; stored blueprints optional.** A node's blueprint is a stored one's name, a whole definition, or a definition laid over a stored one, as anywhere in Reform. The structure itself is handed to the component, or kept in a stored blueprint's `Structure__c` and named in the component's `structureName`. A stored structure is checked when it is saved: it must read as JSON, and every stored blueprint it names must be there.
+- **Every edge goes both ways**, down from the parent and up from the child, so a blueprint can be its own child: units under units. `"only": "down"` or `"up"` keeps one.
+- **Kinds** are several edges on one field, each with its own blueprint (accounts of two record types): each is a list of its own.
+- **Link rows.** A child that only links two records (a membership, a customer row) says where it leads with `opens`: opening a row goes to the linked record, as that node. `path` names the lookup on the row; without it, the child blueprint's column marked `open` decides.
+- **Filters that reach up the trail.** An edge's `filter` is a rule over the child's records, and `{~household.Id}` in it is the Id of the latest household on the trail. An edge that names a node the trail has not been through is not drawn, and the navigator says so.
+- `createable`, `updateable` and `deleteable` on an edge are laid over the child's blueprint there.
+- `label` names the list down, and `labelUp` the record up (the parent node's label when empty). The record up is shown to open, not to change, in its first two columns: its own place has its form.
+- **Not handled yet:** a filter can use only a record's Id from the trail (`{~household.Id}`), not its other fields, and a child's lookup must hold the parent's own Id: a membership row's `ContactId` holds a Person Account's contact, not the account, so a person's membership rows are not an edge down from the person.
+
+The same structure can be written nested, from the first blueprint down: a blueprint holds `related` (its children, `{ "field", "blueprint" }`) and `lookups` (its parents), and those hold their own. A blueprint met again by name is the same node.
+
+Every form and list is Reform's own and runs as the user, so the navigator shows what the user may see and nothing else. `reformList` and `reformPanel` open rows in place for it (`openInPlace`) and on their record pages everywhere else. The component's tests are in `reformNavigator/__tests__`, and `ReformApiTest` and `ReformBlueprintsTest` cover the stored structure.
+
 ### What the framework does here
 
 | Reform needs | The framework provides |
@@ -99,16 +186,17 @@ A lookup can offer to make the record it points at instead of picking one: a new
 | `ReformPlan` | Checks a definition against the schema: fields, rules, merge fields, columns. Mistakes become problems that say where they are; nothing throws. |
 | `ReformEngine` | Computes a form or a page of a table from a plan, and saves and deletes. |
 | `ReformView` | What a component receives. |
-| `ReformApi` | The `@AuraEnabled` entry points: `form`, `table`, `tableWired`, `remove`. |
+| `ReformApi` | The `@AuraEnabled` entry points: `form`, `table` and `tableWired` (each with an optional search term), `structure`, `remove`. |
 | `ReformBlueprints`, `ReformBlueprintQuery` | The domain and query classes for stored blueprints. A blueprint with a mistake cannot be saved. |
 
 ### Components
 
 | Component | Does |
 | --- | --- |
-| `c-reform-entry` | The form. Draws what the server computes, with an input to suit each field's type, and asks again when a `reactive` field changes. Fires `saved` and `cancel`, and `createrecord` when the user asks to make a lookup's record. |
-| `c-reform-list` | The table: the blueprint's columns, a page at a time, with Open (the record's page), New, Edit and Delete where the blueprint and the user's permissions allow. Fires `new` and `edit`. |
-| `c-reform-panel` | The two together. Add it to a page in the Lightning App Builder and give it a stored blueprint's API name. On a record page, also give it the lookup that points at the page's record (`AccountId`) and it becomes a related list: only that record's children, and new ones filed under it. A parent that can only be set when the row is made, such as a junction row's, is written then and left as stored on an edit. Panels on a record's page and on its children's pages let a user go down from a record to its children and theirs. |
+| `c-reform-entry` | The form. Draws what the server computes, with an input to suit each field's type, and asks again when a `reactive` field changes. Fires `saved` (with the record's Id and name) and `cancel`, `createrecord` when the user asks to make a lookup's record, and `newrecord` when they ask for New in a lookup's table (`usePickedRecord` takes the saved record back). |
+| `c-reform-list` | The table: the blueprint's columns, a page at a time, with Open (the record's page), New, Edit and Delete where the blueprint and the user's permissions allow. Fires `new` and `edit`. `openLabel` renames Open (Choose, under a lookup), and a search box narrows the rows (`hideSearch` leaves it out). |
+| `c-reform-panel` | The two together. Add it to a page in the Lightning App Builder and give it a stored blueprint's API name. On a record page, also give it the lookup that points at the page's record (`AccountId`) and it becomes a related list: only that record's children, and new ones filed under it. A parent that can only be set when the row is made, such as a junction row's, is written then and left as stored on an edit. Panels on a record's page and on its children's pages let a user go down from a record to its children and theirs. The panel also shows the form of a record made from a lookup (`create`) or from a lookup's table (New, saved on its own). |
+| `c-reform-navigator` | A whole data model on one screen: a structure of blueprints walked up and down, with a trail back (see above). Add it to an app page, a home page or a record page and give it the name of a stored blueprint that holds the structure. |
 | `c-reform-showcase` | Three sample blueprints to try, on the **Reform Showcase** tab. Assign the `Reform Showcase` permission set to see the tab. |
 
 A component is given a blueprint as an object: a whole definition, `{ name: 'deal_form' }` for a stored one, or a stored one's name plus keys to lay over it.

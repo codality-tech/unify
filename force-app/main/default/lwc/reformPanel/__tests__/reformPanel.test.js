@@ -94,6 +94,22 @@ describe('c-reform-panel', () => {
         expect(blueprint.parameters).toHaveLength(1);
     });
 
+    it('opens rows in place when asked, passing on where to go', async () => {
+        const element = await mount({ blueprintName: 'contacts', openInPlace: true });
+        const opened = jest.fn();
+        element.addEventListener('open', opened);
+
+        expect(listIn(element).openInPlace).toBe(true);
+        listIn(element).dispatchEvent(new CustomEvent('open', { detail: { recordId: '003A', openId: undefined, name: 'Ada' } }));
+
+        expect(opened.mock.calls[0][0].detail).toEqual({ recordId: '003A', openId: undefined, name: 'Ada' });
+    });
+
+    it('leaves rows to open on their record pages by default', async () => {
+        const element = await mount({ blueprintName: 'contacts' });
+        expect(listIn(element).openInPlace).toBe(false);
+    });
+
     it('swaps the list for the form while a record is entered, and back when it is done', async () => {
         const element = await mount({ blueprintName: 'people' });
 
@@ -154,6 +170,49 @@ describe('c-reform-panel', () => {
         await flush();
 
         expect(element.shadowRoot.querySelector('[data-id="made-entry"]')).toBeNull();
+        await outer.save();
+        expect(computeForm).toHaveBeenLastCalledWith({ blueprint: { name: 'people' }, values: {}, save: true });
+    });
+    it("saves a record made from a lookup's table in a form of its own, and fills the lookup with it", async () => {
+        const element = await mount({ blueprintName: 'people' });
+        listIn(element).dispatchEvent(new CustomEvent('new'));
+        await flush();
+        const outer = element.shadowRoot.querySelector('[data-id="entry"]');
+
+        outer.dispatchEvent(
+            new CustomEvent('newrecord', {
+                detail: { field: 'OwnerId', blueprint: { name: 'users', updateable: false, deleteable: false }, label: 'New User' }
+            })
+        );
+        await flush();
+        const made = element.shadowRoot.querySelector('[data-id="made-entry"]');
+        expect(made.blueprint).toEqual({ name: 'users', updateable: false, deleteable: false });
+        expect(made.hideActions).toBe(false);
+        expect(element.shadowRoot.querySelector('[data-id="made-use"]')).toBeNull();
+        expect(outer.parentElement.className).toContain('slds-hide');
+
+        made.dispatchEvent(new CustomEvent('saved', { detail: { recordId: '005A', name: 'Ada Lovelace' } }));
+        await flush();
+        expect(element.shadowRoot.querySelector('[data-id="made-entry"]')).toBeNull();
+        expect(outer.parentElement.className).not.toContain('slds-hide');
+
+        await outer.save();
+        expect(computeForm).toHaveBeenLastCalledWith({ blueprint: { name: 'people' }, values: { OwnerId: '005A' }, save: true });
+    });
+
+    it('goes back to the form when the user backs out of a record made from a table', async () => {
+        const element = await mount({ blueprintName: 'people' });
+        listIn(element).dispatchEvent(new CustomEvent('new'));
+        await flush();
+        const outer = element.shadowRoot.querySelector('[data-id="entry"]');
+        outer.dispatchEvent(new CustomEvent('newrecord', { detail: { field: 'OwnerId', blueprint: { name: 'users' }, label: 'New User' } }));
+        await flush();
+
+        element.shadowRoot.querySelector('[data-id="made-entry"]').dispatchEvent(new CustomEvent('cancel'));
+        await flush();
+
+        expect(element.shadowRoot.querySelector('[data-id="made-entry"]')).toBeNull();
+        expect(element.shadowRoot.querySelector('[data-id="entry"]')).not.toBeNull();
         await outer.save();
         expect(computeForm).toHaveBeenLastCalledWith({ blueprint: { name: 'people' }, values: {}, save: true });
     });

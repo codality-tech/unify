@@ -14,10 +14,19 @@
                             onsaved={handleDone}
                             oncancel={handleDone}
                             oncreaterecord={handleMake}
+                            onnewrecord={handleNewPicked}
                             data-id="entry"
                         ></c-reform-entry>
                     </div>
-                    <template lwc:if={making}>
+                    <template lwc:if={makingSavedFirst}>
+                        <c-reform-entry
+                            blueprint={making.blueprint}
+                            onsaved={handleMadeSaved}
+                            oncancel={handleMakeBack}
+                            data-id="made-entry"
+                        ></c-reform-entry>
+                    </template>
+                    <template lwc:elseif={making}>
                         <c-reform-entry blueprint={making.blueprint} hide-actions data-id="made-entry"></c-reform-entry>
                         <div class="slds-m-top_small slds-text-align_right">
                             <lightning-button label="Back" onclick={handleMakeBack} data-id="made-back"></lightning-button>
@@ -35,8 +44,10 @@
                     lwc:else
                     blueprint={definition}
                     page-size={pageSize}
+                    open-in-place={openInPlace}
                     onnew={handleNew}
                     onedit={handleEdit}
+                    onopen={handleOpen}
                 ></c-reform-list>
             </template>
             <p lwc:else class="slds-text-color_weak" data-id="unconfigured">Choose a blueprint for this panel.</p>

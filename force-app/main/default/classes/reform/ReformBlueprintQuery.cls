@@ -16,7 +16,8 @@ global class ReformBlueprintQuery extends inj.BaseQuery {
       Reform_Blueprint__c.Icon_Name__c,
       Reform_Blueprint__c.Record_Type_Developer_Name__c,
       Reform_Blueprint__c.Elements__c,
-      Reform_Blueprint__c.Columns__c
+      Reform_Blueprint__c.Columns__c,
+      Reform_Blueprint__c.Structure__c
     };
   }
 
