@@ -4,6 +4,8 @@ import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import LightningConfirm from 'lightning/confirm';
 import listPage from '@salesforce/apex/ReformApi.table';
 import removeRecord from '@salesforce/apex/ReformApi.remove';
+import recordAccess from '@salesforce/apex/ReformApi.recordAccess';
+import { lensOf } from 'c/reformLens';
 
 const COLUMN_TYPES = {
     CURRENCY: 'currency',
@@ -36,6 +38,11 @@ const SEARCH_DELAY = 300;
  *
  * A search box above the table narrows it to the records the server's search finds for the term
  * (two characters or more), within the blueprint's own filters. hideSearch leaves it out.
+ *
+ * Given a lens user, the first column says what that user can do with each row's record: the record
+ * the row opens, when it opens another (a junction row is controlled by its parent, so its own
+ * access says little). It is asked again for every page, search and user, and an answer to an
+ * earlier question is dropped.
  */
 export default class ReformList extends NavigationMixin(LightningElement) {
     /** The blueprint: a definition, { name } of a stored one, or both. */
@@ -57,9 +64,30 @@ export default class ReformList extends NavigationMixin(LightningElement) {
     /** Leave the search box out, for a narrow place such as a navigator's record above. */
     @api hideSearch = false;
 
+    /**
+     * A user to see the rows as (the access lens): each row says what they can do with its record.
+     * Needs the Reform Access Lens permission.
+     */
+    @api
+    get lensUserId() {
+        return this.lensUser;
+    }
+    set lensUserId(value) {
+        const changed = (value || undefined) !== this.lensUser;
+        this.lensUser = value || undefined;
+        if (changed && this.view) {
+            this.loadLens();
+        }
+    }
+
     view;
     busy = false;
     failure;
+    lensUser;
+    // The lens's answer for the rows shown: level by record Id.
+    lens = {};
+    lensFailure;
+    lensAsked = 0;
     skip = 0;
     // The term the table is narrowed by, once the user stops typing.
     searchTerm = '';
@@ -100,6 +128,31 @@ export default class ReformList extends NavigationMixin(LightningElement) {
             this.failure = messageOf(error);
         } finally {
             this.busy = false;
+        }
+        await this.loadLens();
+    }
+
+    // What the lens user can do with the rows shown. Nothing is asked without a user or rows.
+    async loadLens() {
+        const asked = ++this.lensAsked;
+        const userId = this.lensUser;
+        const recordIds = userId ? [...new Set(this.rows.map((row) => row.openId || row.Id))] : [];
+        if (!recordIds.length) {
+            this.lens = {};
+            this.lensFailure = undefined;
+            return;
+        }
+        try {
+            const levels = await recordAccess({ userId, recordIds });
+            if (asked === this.lensAsked) {
+                this.lens = levels || {};
+                this.lensFailure = undefined;
+            }
+        } catch (error) {
+            if (asked === this.lensAsked) {
+                this.lens = {};
+                this.lensFailure = messageOf(error);
+            }
         }
     }
 
@@ -168,6 +221,15 @@ export default class ReformList extends NavigationMixin(LightningElement) {
             actions.push({ label: 'Delete', name: 'delete' });
         }
         drawn.push({ type: 'action', typeAttributes: { rowActions: actions } });
+        if (this.lensUser) {
+            drawn.unshift({
+                label: 'Their access',
+                fieldName: 'lensText',
+                type: 'text',
+                initialWidth: 170,
+                cellAttributes: { iconName: { fieldName: 'lensIcon' }, class: { fieldName: 'lensTone' } }
+            });
+        }
         return drawn;
     }
 
@@ -191,6 +253,12 @@ export default class ReformList extends NavigationMixin(LightningElement) {
                     }
                 }
             });
+            if (this.lensUser) {
+                const shown = lensOf(this.lens[drawn.openId || drawn.Id]);
+                drawn.lensText = shown.text;
+                drawn.lensIcon = shown.icon;
+                drawn.lensTone = shown.tone;
+            }
             return drawn;
         });
     }

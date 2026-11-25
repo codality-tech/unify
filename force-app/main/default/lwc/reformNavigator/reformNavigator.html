@@ -31,6 +31,32 @@
                     </ol>
                 </nav>
 
+                <div lwc:if={lensAvailable} class="slds-grid slds-grid_vertical-align-end slds-m-bottom_small" data-id="lens-bar">
+                    <lightning-record-picker
+                        class="slds-size_1-of-1 slds-medium-size_1-of-3"
+                        label="See access as"
+                        placeholder="Choose an active user"
+                        object-api-name="User"
+                        filter={lensUsers}
+                        onchange={handleLensUser}
+                        data-id="lens-user"
+                    ></lightning-record-picker>
+                    <p lwc:if={hereAccess} class="slds-m-left_small slds-p-bottom_x-small" data-id="lens-here">{hereAccess}</p>
+                </div>
+
+                <div lwc:if={hasActions} class="slds-m-bottom_small" data-id="actions">
+                    <template for:each={actions} for:item="action">
+                        <lightning-button
+                            key={action.label}
+                            label={action.label}
+                            data-label={action.label}
+                            class="slds-m-right_x-small"
+                            onclick={handleAction}
+                            data-id="action"
+                        ></lightning-button>
+                    </template>
+                </div>
+
                 <template lwc:if={atStart}>
                     <template for:each={startPanel} for:item="panel">
                         <c-reform-panel
@@ -38,6 +64,7 @@
                             blueprint={panel.definition}
                             page-size={pageSize}
                             open-in-place
+                            lens-user-id={lensUserId}
                             onopen={handleOpenFromStart}
                             data-id="start"
                         ></c-reform-panel>
@@ -55,6 +82,7 @@
                                     column-limit="2"
                                     open-in-place
                                     hide-search
+                                    lens-user-id={lensUserId}
                                     onopen={handleOpenUp}
                                     data-index={up.index}
                                     data-id="up"
@@ -80,6 +108,7 @@
                                     title={panel.title}
                                     page-size={pageSize}
                                     open-in-place
+                                    lens-user-id={lensUserId}
                                     onopen={handleOpenDown}
                                     data-index={panel.index}
                                     data-id="down"

@@ -50,6 +50,61 @@ public with sharing class ReformApi {
     }
   }
 
+  /** Whether the person may see other users' access (the navigator's lens; see ReformLens). */
+  @AuraEnabled(cacheable=true)
+  public static Boolean lensAllowed() {
+    return ReformLens.allowed();
+  }
+
+  /**
+   * What a user can do with each record: None, Read, Edit, Delete, Transfer or All. A record that
+   * is not in the answer is not known (see ReformLens).
+   */
+  @AuraEnabled
+  public static Map<Id, String> recordAccess(Id userId, List<Id> recordIds) {
+    try {
+      return ReformLens.access(userId, recordIds);
+    } catch (Exception failed) {
+      throw surfaced(failed);
+    }
+  }
+
+  /**
+   * Runs an action a stored structure writes on a node, for the record a navigator is at (see
+   * ReformActions). Only actions in a stored structure run.
+   */
+  @AuraEnabled
+  public static ReformActions.Outcome runAction(String structureName, String node, String label, Id recordId) {
+    try {
+      return ReformActions.run(structureName, node, label, recordId);
+    } catch (Exception failed) {
+      throw surfaced(failed);
+    }
+  }
+
+  /**
+   * A structure worked out from the schema around one object, `steps` out (see ReformScaffold).
+   * Not cached, so drawing again shows the schema as it is now.
+   */
+  @AuraEnabled
+  public static String scaffold(String objectName, Integer steps) {
+    try {
+      return ReformScaffold.structureFor(objectName, steps);
+    } catch (Exception failed) {
+      throw surfaced(failed);
+    }
+  }
+
+  /** Stores a structure under a new name, for a navigator to use and a person to edit. */
+  @AuraEnabled
+  public static Id saveStructure(String apiName, String objectName, String structure) {
+    try {
+      return ReformScaffold.save(apiName, objectName, structure);
+    } catch (Exception failed) {
+      throw surfaced(failed);
+    }
+  }
+
   @AuraEnabled
   public static void remove(Map<String, Object> blueprint, Id recordId) {
     try {

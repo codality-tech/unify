@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Lets a person see other users&apos; access in a Reform navigator: an administrator or architect checking a sharing design on real records. Give it with the Reform permission set.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>Reform Access Lens</label>
+    <classAccesses>
+        <apexClass>ReformApi</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <customPermissions>
+        <enabled>true</enabled>
+        <name>Reform_Access_Lens</name>
+    </customPermissions>
+</PermissionSet>

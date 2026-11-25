@@ -34,6 +34,11 @@
  * - `createable`, `updateable` and `deleteable` on an edge are laid over the child's blueprint there.
  * - `label` names the list down, and `labelUp` the record up (the parent node's label when empty).
  *
+ * A node can carry `actions`: buttons on its record that run an invocable action, Apex or a flow,
+ * for that record ({ "label", "type": "apex" | "flow", "name", "namespace", "recordInput",
+ * "inputs", "openOutput", "confirm" }; ReformActions on the server says what each means). They run
+ * only from a stored structure, which the server reads them from.
+ *
  * The nested form says the same from the first blueprint down: a blueprint holds `related` (its
  * children: { field, blueprint }) and `lookups` (its parents: { field, blueprint }), and those
  * blueprints hold their own. A blueprint met again by its name is the same node, so a blueprint
@@ -199,9 +204,9 @@ function checked(flat, problems) {
         const node = written[alias];
         const blueprint = typeof node === 'string' ? node : node && node.blueprint;
         if (typeof blueprint === 'string' && blueprint.trim()) {
-            nodes[alias] = { alias, label: node.label, blueprint: { name: blueprint.trim() } };
+            nodes[alias] = { alias, label: node.label, blueprint: { name: blueprint.trim() }, actions: actionsOf(alias, node, problems) };
         } else if (blueprint && typeof blueprint === 'object' && !Array.isArray(blueprint)) {
-            nodes[alias] = { alias, label: node.label, blueprint: withoutNodeKeys(blueprint) };
+            nodes[alias] = { alias, label: node.label, blueprint: withoutNodeKeys(blueprint), actions: actionsOf(alias, node, problems) };
         } else {
             problems.push(`Node ${alias} has no blueprint`);
         }
@@ -230,6 +235,34 @@ function checked(flat, problems) {
         start = undefined;
     }
     return { nodes, edges, start: start || aliases[0], startFilter: flat.startFilter || undefined, problems };
+}
+
+const ACTION_TYPES = ['apex', 'flow'];
+
+// A node's actions that can run; each that cannot becomes a problem that says why.
+function actionsOf(alias, node, problems) {
+    const listed = node && typeof node === 'object' ? node.actions : undefined;
+    if (listed === undefined || listed === null) {
+        return [];
+    }
+    if (!Array.isArray(listed)) {
+        problems.push(`Node ${alias}: actions must be a list`);
+        return [];
+    }
+    const usable = [];
+    listed.forEach((action, index) => {
+        const where = `Node ${alias}, action ${index + 1}`;
+        if (!action || typeof action !== 'object' || typeof action.label !== 'string' || !action.label.trim()) {
+            problems.push(`${where} has no label`);
+        } else if (!ACTION_TYPES.includes(String(action.type).toLowerCase()) || typeof action.name !== 'string' || !action.name.trim()) {
+            problems.push(`${where} (${action.label}) needs a type, apex or flow, and a name`);
+        } else if (usable.some((other) => other.label === action.label)) {
+            problems.push(`${where}: another action is already called ${action.label}`);
+        } else {
+            usable.push({ label: action.label, confirm: action.confirm || undefined });
+        }
+    });
+    return usable;
 }
 
 function edgeProblems(edge, nodes) {

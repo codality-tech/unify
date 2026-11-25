@@ -17,7 +17,7 @@ describe('a navigator structure', () => {
         expect(shape.problems).toEqual([]);
         expect(shape.start).toBe('household');
         expect(shape.startFilter).toBe('Name != null');
-        expect(shape.nodes.unit).toEqual({ alias: 'unit', label: undefined, blueprint: { name: 'units' } });
+        expect(shape.nodes.unit).toEqual({ alias: 'unit', label: undefined, blueprint: { name: 'units' }, actions: [] });
         expect(shape.nodes.household.blueprint).toEqual({ name: 'households', pluralLabel: 'Homes' });
         expect(shape.edges).toEqual([{ parent: 'unit', child: 'household', field: 'Unit__c', opens: { node: 'household' }, index: 0 }]);
     });
@@ -85,6 +85,38 @@ describe('a navigator structure', () => {
         expect(read(null).nodes).toEqual({});
         expect(read({ nodes: [] }).problems).toEqual(['nodes must be an object, each key a node']);
         expect(read({ name: 'a', related: 'b' }).problems).toEqual(['related of a must be a list']);
+    });
+});
+
+describe("a node's actions", () => {
+    it('keeps the actions that can run, with their question, and says what is wrong with the rest', () => {
+        const shape = read({
+            nodes: {
+                account: {
+                    blueprint: 'accounts',
+                    actions: [
+                        { label: 'Copy', type: 'apex', name: 'CloneAction', confirm: 'Copy it?', inputs: { plan: 'Firm' } },
+                        { label: 'Submit', type: 'Flow', name: 'Submit_Account' },
+                        { type: 'apex', name: 'Nameless' },
+                        { label: 'Odd', type: 'quickAction', name: 'Anything' },
+                        { label: 'Copy', type: 'flow', name: 'Again' }
+                    ]
+                },
+                person: { blueprint: 'people', actions: 'Copy' }
+            }
+        });
+
+        expect(shape.nodes.account.actions).toEqual([
+            { label: 'Copy', confirm: 'Copy it?' },
+            { label: 'Submit', confirm: undefined }
+        ]);
+        expect(shape.nodes.person.actions).toEqual([]);
+        expect(shape.problems).toEqual([
+            'Node account, action 3 has no label',
+            'Node account, action 4 (Odd) needs a type, apex or flow, and a name',
+            'Node account, action 5: another action is already called Copy',
+            'Node person: actions must be a list'
+        ]);
     });
 });
 

@@ -29,6 +29,8 @@ export default class ReformPanel extends LightningElement {
     @api title;
     /** Open rows here, not on their record pages: the panel passes on the list's `open` event. */
     @api openInPlace = false;
+    /** A user whose access the list shows beside each row (the access lens; see reformList). */
+    @api lensUserId;
 
     entering = false;
     enteringId;

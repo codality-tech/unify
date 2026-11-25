@@ -1,6 +1,12 @@
 import { LightningElement, api } from 'lwc';
+import LightningConfirm from 'lightning/confirm';
+import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import loadStructure from '@salesforce/apex/ReformApi.structure';
 import listPage from '@salesforce/apex/ReformApi.table';
+import lensAllowed from '@salesforce/apex/ReformApi.lensAllowed';
+import recordAccess from '@salesforce/apex/ReformApi.recordAccess';
+import runAction from '@salesforce/apex/ReformApi.runAction';
+import { lensOf, LENS_USERS } from 'c/reformLens';
 import { read, fill, nameColumnFor, copied } from './structure';
 
 /**
@@ -17,6 +23,14 @@ import { read, fill, nameColumnFor, copied } from './structure';
  *
  * The structure is given whole (`structure`, an object or JSON text) or stored on a blueprint
  * record and named (`structureName`). Every form and list is Reform's own, run as the user.
+ *
+ * For a holder of the Reform Access Lens permission, "See access as" takes an active user, and then
+ * every list shows what that user can do with each row's record, and the record here says the same:
+ * a sharing design checked on the real records, one place at a time.
+ *
+ * A node's actions are buttons on its record (structure.js): each runs an invocable action, Apex or
+ * a flow, for the record here, after a question when the action asks one, and then the place is
+ * drawn afresh, or the record the action made is opened. They run only from a stored structure.
  */
 export default class ReformNavigator extends LightningElement {
     /** The API name of a stored blueprint that holds the structure. */
@@ -41,8 +55,14 @@ export default class ReformNavigator extends LightningElement {
     version = 0;
     // Each move gets a number; an answer to anything but the latest is dropped.
     latestMove = 0;
+    // The access lens: whether this person may use it, the user chosen, and that user's level here.
+    lensAvailable = false;
+    lensUserId;
+    hereLevel;
+    hereAsked = 0;
 
     async connectedCallback() {
+        this.offerLens();
         this.busy = true;
         try {
             const given = this.structure;
@@ -133,6 +153,104 @@ export default class ReformNavigator extends LightningElement {
         this.trail = [...before, { node: step.node, recordId: step.recordId, name }];
         this.parents = parents;
         this.version += 1;
+        this.readHere();
+    }
+
+    //* Actions
+
+    // The record here's actions, from a stored structure only: the server reads them from it.
+    get actions() {
+        if (!this.atRecord || !this.structureName || this.hasGivenStructure) {
+            return [];
+        }
+        return this.shape.nodes[this.here.node].actions || [];
+    }
+
+    get hasActions() {
+        return this.actions.length > 0;
+    }
+
+    get hasGivenStructure() {
+        return this.structure !== undefined && this.structure !== null && this.structure !== '';
+    }
+
+    async handleAction(event) {
+        const label = event.currentTarget.dataset.label;
+        const action = this.actions.find((offered) => offered.label === label);
+        if (!action) {
+            return;
+        }
+        if (action.confirm) {
+            const confirmed = await LightningConfirm.open({ label: action.label, message: action.confirm, theme: 'warning' });
+            if (!confirmed) {
+                return;
+            }
+        }
+        const step = this.here;
+        this.busy = true;
+        try {
+            const outcome = await runAction({ structureName: this.structureName, node: step.node, label, recordId: step.recordId });
+            this.dispatchEvent(new ShowToastEvent({ title: outcome.message, variant: outcome.succeeded ? 'success' : 'error' }));
+            if (outcome.succeeded && outcome.openId) {
+                await this.arrive(this.trail, { node: step.node, recordId: outcome.openId });
+            } else {
+                // What the action changed may move the record, as a save can.
+                await this.arrive(this.trail.slice(0, -1), { ...step, name: undefined });
+            }
+        } catch (error) {
+            this.failure = messageOf(error);
+            this.busy = false;
+        }
+    }
+
+    //* The access lens
+
+    async offerLens() {
+        try {
+            this.lensAvailable = (await lensAllowed()) === true;
+        } catch (error) {
+            this.lensAvailable = false;
+        }
+    }
+
+    handleLensUser(event) {
+        this.lensUserId = (event.detail && event.detail.recordId) || undefined;
+        this.readHere();
+    }
+
+    // The lens user's level on the record here; an answer for an earlier place or user is dropped.
+    async readHere() {
+        const asked = ++this.hereAsked;
+        const recordId = this.here && this.here.recordId;
+        const userId = this.lensUserId;
+        this.hereLevel = undefined;
+        if (!recordId || !userId) {
+            return;
+        }
+        try {
+            const levels = await recordAccess({ userId, recordIds: [recordId] });
+            if (asked === this.hereAsked) {
+                this.hereLevel = { level: (levels || {})[recordId] };
+            }
+        } catch (error) {
+            if (asked === this.hereAsked) {
+                this.hereLevel = { failure: messageOf(error) };
+            }
+        }
+    }
+
+    get lensUsers() {
+        return LENS_USERS;
+    }
+
+    get hereAccess() {
+        if (!this.atRecord || !this.lensUserId || !this.hereLevel) {
+            return undefined;
+        }
+        if (this.hereLevel.failure) {
+            return this.hereLevel.failure;
+        }
+        return `Their access to this record: ${lensOf(this.hereLevel.level).text}`;
     }
 
     // The node's blueprint, listing only this record, with these fields read first.
@@ -306,13 +424,16 @@ export default class ReformNavigator extends LightningElement {
         if (!this.atRecord) {
             return this.notes;
         }
+        const unstored = this.hasGivenStructure && (this.shape.nodes[this.here.node].actions || []).length
+            ? ['Actions run only from a stored structure, so this one shows none.']
+            : [];
         const hidden = this.edgesDown(this.here.node)
             .filter((edge) => edge.filter && fill(edge.filter, this.idByNode).filter === null)
             .map((edge) => {
                 const missing = fill(edge.filter, this.idByNode).missing.join(', ');
                 return `${edge.label || this.labelOf(edge.child)}: shown when you come here through ${missing}`;
             });
-        return [...this.notes, ...hidden];
+        return [...this.notes, ...unstored, ...hidden];
     }
 
     // The latest record of each node on the trail, for {~alias.Id} in a filter.

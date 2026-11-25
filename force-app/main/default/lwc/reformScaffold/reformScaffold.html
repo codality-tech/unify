@@ -1,0 +1,57 @@
+<template>
+    <article class="slds-card">
+        <div class="slds-card__header">
+            <h2 class="slds-card__header-title" data-id="title">{heading}</h2>
+        </div>
+        <div class="slds-card__body slds-card__body_inner slds-is-relative">
+            <lightning-spinner lwc:if={busy} alternative-text="Loading" size="small"></lightning-spinner>
+
+            <div class="slds-grid slds-wrap slds-gutters_small slds-grid_vertical-align-end slds-m-bottom_small">
+                <lightning-input
+                    class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2"
+                    label="Object"
+                    placeholder="Account, or an API name such as Invoice__c"
+                    value={objectName}
+                    onchange={handleObject}
+                    data-id="object"
+                ></lightning-input>
+                <lightning-input
+                    class="slds-col slds-size_1-of-2 slds-medium-size_1-of-6"
+                    type="number"
+                    label="Steps out"
+                    min="1"
+                    max="2"
+                    value={steps}
+                    onchange={handleSteps}
+                    data-id="steps"
+                ></lightning-input>
+                <div class="slds-col slds-grow-none">
+                    <lightning-button label="Draw" variant="brand" onclick={handleDraw} data-id="draw"></lightning-button>
+                </div>
+            </div>
+
+            <div lwc:if={failure} class="slds-notify slds-notify_alert slds-alert_error slds-m-bottom_small" role="alert">
+                <span data-id="failure">{failure}</span>
+            </div>
+
+            <template lwc:if={hasDrawing}>
+                <div class="slds-grid slds-wrap slds-gutters_small slds-grid_vertical-align-end slds-m-bottom_small">
+                    <lightning-input
+                        class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2"
+                        label="Save as"
+                        placeholder="An API name, such as accounts_around"
+                        value={saveName}
+                        onchange={handleSaveName}
+                        data-id="save-name"
+                    ></lightning-input>
+                    <div class="slds-col slds-grow-none">
+                        <lightning-button label="Save structure" onclick={handleSave} data-id="save"></lightning-button>
+                    </div>
+                </div>
+                <template for:each={drawings} for:item="drawing">
+                    <c-reform-navigator key={drawing.key} structure={drawing.structure} page-size={pageSize} data-id="navigator"></c-reform-navigator>
+                </template>
+            </template>
+        </div>
+    </article>
+</template>

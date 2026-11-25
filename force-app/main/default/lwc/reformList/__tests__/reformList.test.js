@@ -4,7 +4,9 @@ import { navigatedTo } from 'lightning/navigation';
 import ReformList from 'c/reformList';
 import listPage from '@salesforce/apex/ReformApi.table';
 import removeRecord from '@salesforce/apex/ReformApi.remove';
+import recordAccess from '@salesforce/apex/ReformApi.recordAccess';
 
+jest.mock('@salesforce/apex/ReformApi.recordAccess', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.table', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.remove', () => ({ default: jest.fn() }), { virtual: true });
 // The platform's stub navigates nowhere; this one remembers where it was asked to go.
@@ -346,5 +348,82 @@ describe('c-reform-list', () => {
         jest.advanceTimersByTime(350);
         await flush();
         expect(listPage).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, pageSize: 2, skip: 0 });
+    });
+
+    describe('the access lens', () => {
+        it('asks nothing and adds no column without a lens user', async () => {
+            const element = await mount();
+            expect(recordAccess).not.toHaveBeenCalled();
+            expect(element.shadowRoot.querySelector('lightning-datatable').columns[0].label).toBe('Name');
+        });
+
+        it("says what the lens user can do with each row's record, and Not known where there is no answer", async () => {
+            recordAccess.mockResolvedValue({ '006A': 'Edit' });
+            const element = await mount({ lensUserId: '005U' });
+            const table = element.shadowRoot.querySelector('lightning-datatable');
+
+            expect(recordAccess).toHaveBeenCalledWith({ userId: '005U', recordIds: ['006A', '006B'] });
+            expect(table.columns[0]).toEqual({
+                label: 'Their access',
+                fieldName: 'lensText',
+                type: 'text',
+                initialWidth: 170,
+                cellAttributes: { iconName: { fieldName: 'lensIcon' }, class: { fieldName: 'lensTone' } }
+            });
+            expect(table.data.map((row) => [row.Id, row.lensText, row.lensIcon, row.lensTone])).toEqual([
+                ['006A', 'Edit', 'utility:edit', 'slds-text-color_success'],
+                ['006B', 'Not known', 'utility:question', 'slds-text-color_weak']
+            ]);
+        });
+
+        it('asks about the record a row opens, not the junction row', async () => {
+            listPage.mockResolvedValue(
+                view({
+                    columns: [{ name: 'Contact.Account.Name', label: 'Person', dataType: 'STRING', problems: [], opens: 'Contact.AccountId' }],
+                    rows: [
+                        { Id: '07kA', 'Contact.Account.Name': 'Elena Rivera', 'Contact.AccountId': '001A' },
+                        { Id: '07kB', 'Contact.Account.Name': null, 'Contact.AccountId': null }
+                    ]
+                })
+            );
+            recordAccess.mockResolvedValue({ '001A': 'None', '07kB': 'Read' });
+            const element = await mount({ lensUserId: '005U' });
+
+            expect(recordAccess).toHaveBeenCalledWith({ userId: '005U', recordIds: ['001A', '07kB'] });
+            expect(element.shadowRoot.querySelector('lightning-datatable').data.map((row) => row.lensText)).toEqual(["Can't see", 'Read']);
+        });
+
+        it('asks again for a new user, and an answer to the earlier question is dropped', async () => {
+            let answerFirst;
+            recordAccess.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)));
+            recordAccess.mockResolvedValueOnce({ '006A': 'Read', '006B': 'Read' });
+            const element = await mount({ lensUserId: '005U' });
+
+            element.lensUserId = '005V';
+            await flush();
+            answerFirst({ '006A': 'All', '006B': 'All' });
+            await flush();
+
+            expect(recordAccess).toHaveBeenLastCalledWith({ userId: '005V', recordIds: ['006A', '006B'] });
+            expect(element.shadowRoot.querySelector('lightning-datatable').data.map((row) => row.lensText)).toEqual(['Read', 'Read']);
+        });
+
+        it('asks again for every page', async () => {
+            recordAccess.mockResolvedValue({});
+            const element = await mount({ lensUserId: '005U' });
+            listPage.mockResolvedValue(view({ skip: 2, rows: [{ Id: '006C', Name: 'Third' }] }));
+            element.shadowRoot.querySelector('[data-id="next"]').click();
+            await flush();
+            expect(recordAccess).toHaveBeenLastCalledWith({ userId: '005U', recordIds: ['006C'] });
+        });
+
+        it("shows the server's message when the lens is refused, and the rows still", async () => {
+            recordAccess.mockRejectedValue({ body: { message: "Seeing another user's access needs the Reform Access Lens permission" } });
+            const element = await mount({ lensUserId: '005U' });
+            const root = element.shadowRoot;
+
+            expect(root.querySelector('[data-id="lens-failure"]').textContent).toBe("Seeing another user's access needs the Reform Access Lens permission");
+            expect(root.querySelector('lightning-datatable').data.map((row) => row.lensText)).toEqual(['Not known', 'Not known']);
+        });
     });
 });

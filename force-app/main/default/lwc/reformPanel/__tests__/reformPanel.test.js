@@ -6,6 +6,7 @@ import computeForm from '@salesforce/apex/ReformApi.form';
 jest.mock('@salesforce/apex/ReformApi.table', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.form', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.remove', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.recordAccess', () => ({ default: jest.fn(() => Promise.resolve({})) }), { virtual: true });
 
 const ACCOUNT_ID = '001000000000001AAA';
 
@@ -103,6 +104,11 @@ describe('c-reform-panel', () => {
         listIn(element).dispatchEvent(new CustomEvent('open', { detail: { recordId: '003A', openId: undefined, name: 'Ada' } }));
 
         expect(opened.mock.calls[0][0].detail).toEqual({ recordId: '003A', openId: undefined, name: 'Ada' });
+    });
+
+    it("passes the lens user to its list, so each row says that user's access", async () => {
+        const element = await mount({ blueprintName: 'contacts', lensUserId: '005U' });
+        expect(listIn(element).lensUserId).toBe('005U');
     });
 
     it('leaves rows to open on their record pages by default', async () => {

@@ -166,6 +166,52 @@ The same structure can be written nested, from the first blueprint down: a bluep
 
 Every form and list is Reform's own and runs as the user, so the navigator shows what the user may see and nothing else. `reformList` and `reformPanel` open rows in place for it (`openInPlace`) and on their record pages everywhere else. The component's tests are in `reformNavigator/__tests__`, and `ReformApiTest` and `ReformBlueprintsTest` cover the stored structure.
 
+### Actions on a record
+
+A node of a stored structure can carry `actions`: buttons on its record in the navigator, each running an invocable action (an Apex `@InvocableMethod` or a flow) for the record there.
+
+```json
+"account": { "blueprint": "accounts", "actions": [
+  { "label": "Submit", "type": "flow", "name": "Submit_Account", "confirm": "Send it to the custodian?" },
+  { "label": "Copy", "type": "apex", "name": "CloneAction", "namespace": "unif",
+    "inputs": { "plan": "Firm" }, "openOutput": "copyId" } ] }
+```
+
+- `type` is `apex` or `flow`, `name` is the class or the flow's API name, and `namespace` is the name's package, if it has one.
+- `recordInput` is the input that takes the record's Id (`recordId` when left out), and `inputs` are fixed values for the others.
+- `openOutput` names an output holding a record's Id, which the navigator moves to afterwards (the copy a clone made). Otherwise the place is drawn afresh, since the action may have changed the record.
+- `confirm` is a question the person answers before the action runs.
+
+An action runs only from a **stored** structure. The page sends the structure's name, the node and the label, and `ReformActions` reads the rest from the stored record, so a page cannot ask for anything else. A structure given to the navigator whole shows no buttons, and says so. The action runs as the person, for a record they can read (anything else is refused first), with what their own access allows; a flow runs by its own settings. A failure the action reports, such as an action name that does not exist, comes back as a message rather than an error. `ReformActionsTest` runs `CloneAction` this way.
+
+### The access lens
+
+A holder of the `Reform_Access_Lens` permission set sees **See access as** at the top of the navigator. Choose an active user, and:
+- every list gets a first column, **Their access**, saying what that user can do with each row's record (Can't see, Read, Edit, Edit and delete, Full);
+- the record the navigator is at says the same.
+
+A sharing design is checked this way on the real records: does an advisor of one firm see this household, can the trust team edit it, can anyone see it who should not.
+
+- **The record checked is the one the row opens.** A junction row is controlled by its parent, so its own access says little.
+- **The answer is the platform's.** It comes from `UserRecordAccess`, two queries for each kind of record shown: one for the asker and one for the user chosen.
+- **The asker sees nothing new.** Only records the asker can read are answered. Anyone without the permission is refused, and the server checks this, not the page.
+- **No answer is "Not known", never "Can't see".** The platform answers for active users only, and not for some kinds of record, such as share rows.
+- **The lens follows the page.** It is asked again for every page, search and user, and an answer to an earlier question is dropped.
+
+`ReformLensTest` runs this as a user who is not an administrator. The query is written inline: the framework always selects `Id`, and `UserRecordAccess` refuses it.
+
+### Any object on one screen
+
+`c-reform-scaffold` (an app page, a home page or a tab) takes an object's API name and draws a navigator over a structure worked out from the schema (`ReformScaffold`). It shows the object, what it looks up to, and what looks up to it, one step or two out. Each node gets a blueprint made from its own fields: its name and required fields first as columns (four at most, a lookup shown by the name of the record it points at, under the lookup's label), and the fields a person can create on its form (twelve at most). An object that looks up to a node more than one way gets a list for each, named by its lookup (Authorization Form Consents (Consent Giver), (Related Record)). Drawing is never cached, so it shows the schema as it is now.
+
+To keep the picture small and useful, the scaffold:
+- takes at most 12 objects, and 6 objects each way from a node;
+- ranks the org's own objects first, then those with a tab in an app the person can use, then by name;
+- leaves out audit and system lookups (created by, owner, record type), lookups that point at several kinds of record, and history, share, feed and change-event objects;
+- takes only what the person can see.
+
+Nothing is stored until the person saves it under a name (`saveStructure`, which refuses a name already taken). Then a `c-reform-navigator` can show it by that name, and it can be edited: filters, labels, stored blueprints over its nodes, actions. It is a starting point, not a finished design. `ReformScaffoldTest` draws Account.
+
 ### What the framework does here
 
 | Reform needs | The framework provides |
@@ -186,7 +232,10 @@ Every form and list is Reform's own and runs as the user, so the navigator shows
 | `ReformPlan` | Checks a definition against the schema: fields, rules, merge fields, columns. Mistakes become problems that say where they are; nothing throws. |
 | `ReformEngine` | Computes a form or a page of a table from a plan, and saves and deletes. |
 | `ReformView` | What a component receives. |
-| `ReformApi` | The `@AuraEnabled` entry points: `form`, `table` and `tableWired` (each with an optional search term), `structure`, `remove`. |
+| `ReformApi` | The `@AuraEnabled` entry points: `form`, `table` and `tableWired` (each with an optional search term), `structure`, `remove`, `runAction`, `lensAllowed` and `recordAccess`, `scaffold` and `saveStructure`. |
+| `ReformActions` | Runs an action a stored structure writes on a node, for one record. |
+| `ReformLens` | What another user can do with records the asker can read. |
+| `ReformScaffold` | A structure worked out from the schema around one object, and saving it. |
 | `ReformBlueprints`, `ReformBlueprintQuery` | The domain and query classes for stored blueprints. A blueprint with a mistake cannot be saved. |
 
 ### Components
@@ -197,6 +246,7 @@ Every form and list is Reform's own and runs as the user, so the navigator shows
 | `c-reform-list` | The table: the blueprint's columns, a page at a time, with Open (the record's page), New, Edit and Delete where the blueprint and the user's permissions allow. Fires `new` and `edit`. `openLabel` renames Open (Choose, under a lookup), and a search box narrows the rows (`hideSearch` leaves it out). |
 | `c-reform-panel` | The two together. Add it to a page in the Lightning App Builder and give it a stored blueprint's API name. On a record page, also give it the lookup that points at the page's record (`AccountId`) and it becomes a related list: only that record's children, and new ones filed under it. A parent that can only be set when the row is made, such as a junction row's, is written then and left as stored on an edit. Panels on a record's page and on its children's pages let a user go down from a record to its children and theirs. The panel also shows the form of a record made from a lookup (`create`) or from a lookup's table (New, saved on its own). |
 | `c-reform-navigator` | A whole data model on one screen: a structure of blueprints walked up and down, with a trail back (see above). Add it to an app page, a home page or a record page and give it the name of a stored blueprint that holds the structure. |
+| `c-reform-scaffold` | Any object on one screen: a navigator over a structure drawn from the schema, which can be saved under a name (see above). |
 | `c-reform-showcase` | Three sample blueprints to try, on the **Reform Showcase** tab. Assign the `Reform Showcase` permission set to see the tab. |
 
 A component is given a blueprint as an object: a whole definition, `{ name: 'deal_form' }` for a stored one, or a stored one's name plus keys to lay over it.
@@ -205,7 +255,7 @@ A form is computed from the values a component holds and is never written until 
 
 ### Access
 
-A user of a Reform form or table needs the `Reform` permission set (`unif__Reform` in a subscriber org), from version 0.3.0. It grants the one thing the components need, access to the Apex class `ReformApi`, and nothing else. Assign it directly or put it in a permission set group with the org's own sets, so that a later version can add to it without the org's sets changing. Without it, the panel says "You do not have access to the Apex class named 'ReformApi'". An administrator never sees that message: Author Apex opens every class.
+A user of a Reform form or table needs the `Reform` permission set (`unif__Reform` in a subscriber org), from version 0.3.0. It grants the one thing the components need, access to the Apex class `ReformApi`, and nothing else. Assign it directly or put it in a permission set group with the org's own sets, so that a later version can add to it without the org's sets changing. Without it, the panel says "You do not have access to the Apex class named 'ReformApi'". An administrator never sees that message: Author Apex opens every class. The access lens also needs `Reform_Access_Lens`, which grants the custom permission of the same name; give it to administrators and architects, not to everyone.
 
 Reads and writes both run as the user. Reads apply sharing and field-level security, and a field or column the user cannot see is left out. Writes go through the framework's unit of work in user mode, so the platform refuses whatever the user may not do. Before that the engine checks the user's object and field permissions and their access to the record, so a refusal says what was refused, and it writes only the fields the blueprint names. A blueprint can also set `createable`, `updateable` or `deleteable` to `false`.
 

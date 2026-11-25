@@ -22,6 +22,8 @@
             <span data-id="failure">{failure}</span>
         </div>
 
+        <p lwc:if={lensFailure} class="slds-text-color_error slds-m-bottom_x-small" data-id="lens-failure">{lensFailure}</p>
+
         <div lwc:if={hasProblems} class="slds-scoped-notification slds-theme_warning slds-m-bottom_small" role="status">
             <p class="slds-text-title_bold">This blueprint has mistakes</p>
             <ul class="slds-list_dotted">

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomPermission xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Lets a person choose another user in a Reform navigator and see, beside each record, what that user can do with it. Only records the person can read themselves are answered.</description>
+    <isLicensed>false</isLicensed>
+    <label>Reform Access Lens</label>
+</CustomPermission>

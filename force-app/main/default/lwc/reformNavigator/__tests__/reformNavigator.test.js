@@ -3,11 +3,18 @@ import ReformNavigator from 'c/reformNavigator';
 import loadStructure from '@salesforce/apex/ReformApi.structure';
 import listPage from '@salesforce/apex/ReformApi.table';
 import computeForm from '@salesforce/apex/ReformApi.form';
+import lensAllowed from '@salesforce/apex/ReformApi.lensAllowed';
+import recordAccess from '@salesforce/apex/ReformApi.recordAccess';
+import runAction from '@salesforce/apex/ReformApi.runAction';
+import LightningConfirm from 'lightning/confirm';
 
 jest.mock('@salesforce/apex/ReformApi.structure', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.table', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.form', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.remove', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.lensAllowed', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.recordAccess', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.runAction', () => ({ default: jest.fn() }), { virtual: true });
 
 // Units under units, members, the households a team services (through a link row), and a
 // household's accounts in two kinds; a person's accounts only in the household they came from.
@@ -127,6 +134,8 @@ describe('c-reform-navigator', () => {
         loadStructure.mockResolvedValue(JSON.stringify(STRUCTURE));
         listPage.mockImplementation(table);
         computeForm.mockResolvedValue({ label: 'Record', recordId: null, problems: [], parts: [] });
+        lensAllowed.mockResolvedValue(false);
+        recordAccess.mockResolvedValue({});
     });
 
     afterEach(() => {
@@ -290,5 +299,131 @@ describe('c-reform-navigator', () => {
         loadStructure.mockRejectedValue({ body: { message: 'There is no stored blueprint named nope' } });
         const missing = await mount({ structureName: 'nope' });
         expect(missing.shadowRoot.querySelector('[data-id="failure"]').textContent).toBe('There is no stored blueprint named nope');
+    });
+
+    describe('the access lens', () => {
+        const picker = (element) => element.shadowRoot.querySelector('lightning-record-picker[data-id="lens-user"]');
+        const here = (element) => element.shadowRoot.querySelector('[data-id="lens-here"]');
+        async function choose(element, recordId) {
+            picker(element).dispatchEvent(new CustomEvent('change', { detail: { recordId } }));
+            await flush();
+        }
+
+        it('is not offered without the permission', async () => {
+            const element = await mount({ structureName: 'explore' });
+            expect(element.shadowRoot.querySelector('[data-id="lens-bar"]')).toBeNull();
+        });
+
+        it('offers active users to see access as, and gives every list the one chosen', async () => {
+            lensAllowed.mockResolvedValue(true);
+            recordAccess.mockResolvedValue({ U2: 'Read' });
+            const element = await mount({ structureName: 'explore' });
+
+            expect(picker(element).objectApiName).toBe('User');
+            expect(picker(element).filter).toEqual({ criteria: [{ fieldPath: 'IsActive', operator: 'eq', value: true }] });
+            await choose(element, '005U');
+            expect(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]').lensUserId).toBe('005U');
+
+            await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+
+            expect(upLists(element).every((list) => list.lensUserId === '005U')).toBe(true);
+            expect(downPanels(element).every((panel) => panel.lensUserId === '005U')).toBe(true);
+            expect(recordAccess).toHaveBeenCalledWith({ userId: '005U', recordIds: ['U2'] });
+            expect(here(element).textContent).toBe('Their access to this record: Read');
+        });
+
+        it('says Not known for a record with no answer, and is cleared with the user', async () => {
+            lensAllowed.mockResolvedValue(true);
+            const element = await mount({ structureName: 'explore' });
+            await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+
+            await choose(element, '005U');
+            expect(here(element).textContent).toBe('Their access to this record: Not known');
+
+            await choose(element, null);
+            expect(here(element)).toBeNull();
+            expect(downPanels(element).every((panel) => panel.lensUserId === undefined)).toBe(true);
+        });
+    });
+
+    describe("a node's actions", () => {
+        const WITH_ACTIONS = {
+            ...STRUCTURE,
+            nodes: {
+                ...STRUCTURE.nodes,
+                unit: {
+                    ...STRUCTURE.nodes.unit,
+                    actions: [
+                        { label: 'Copy', type: 'apex', name: 'CloneAction', confirm: 'Copy this unit?' },
+                        { label: 'Submit', type: 'flow', name: 'Submit_Unit' }
+                    ]
+                }
+            }
+        };
+        const buttons = (element) => all(element, 'lightning-button[data-id="action"]');
+        const button = (element, label) => buttons(element).find((found) => found.label === label);
+        async function atAlphaPlanning(properties) {
+            const element = await mount(properties);
+            await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+            return element;
+        }
+
+        beforeEach(() => {
+            loadStructure.mockResolvedValue(JSON.stringify(WITH_ACTIONS));
+        });
+
+        it('are buttons on the record, not on the start list', async () => {
+            const element = await mount({ structureName: 'explore' });
+            expect(buttons(element)).toEqual([]);
+            await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+            expect(buttons(element).map((found) => found.label)).toEqual(['Copy', 'Submit']);
+        });
+
+        it('run for the record here, and the place is drawn afresh', async () => {
+            runAction.mockResolvedValue({ succeeded: true, message: 'Submit: done', openId: null });
+            const element = await atAlphaPlanning({ structureName: 'explore' });
+            const readsBefore = reads().length;
+
+            button(element, 'Submit').click();
+            await flush();
+
+            expect(runAction).toHaveBeenCalledWith({ structureName: 'explore', node: 'unit', label: 'Submit', recordId: 'U2' });
+            expect(reads().length).toBe(readsBefore + 1);
+            expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
+        });
+
+        it('ask their question first, and open the record an action made', async () => {
+            LightningConfirm.open = jest.fn().mockResolvedValue(true);
+            runAction.mockResolvedValue({ succeeded: true, message: 'Copy: done', openId: 'U1' });
+            const element = await atAlphaPlanning({ structureName: 'explore' });
+
+            button(element, 'Copy').click();
+            await flush();
+
+            expect(LightningConfirm.open).toHaveBeenCalledWith({ label: 'Copy', message: 'Copy this unit?', theme: 'warning' });
+            expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning', 'Unit: Alpha']);
+        });
+
+        it('do not run when the question is answered no', async () => {
+            LightningConfirm.open = jest.fn().mockResolvedValue(false);
+            const element = await atAlphaPlanning({ structureName: 'explore' });
+            button(element, 'Copy').click();
+            await flush();
+            expect(runAction).not.toHaveBeenCalled();
+        });
+
+        it("show the server's refusal", async () => {
+            runAction.mockRejectedValue({ body: { message: 'That record does not exist, or you cannot see it' } });
+            const element = await atAlphaPlanning({ structureName: 'explore' });
+            button(element, 'Submit').click();
+            await flush();
+            expect(element.shadowRoot.querySelector('[data-id="failure"]').textContent).toBe('That record does not exist, or you cannot see it');
+        });
+
+        it('are not offered from a structure given whole, and a note says why', async () => {
+            const element = await atAlphaPlanning({ structure: WITH_ACTIONS });
+            expect(buttons(element)).toEqual([]);
+            expect(all(element, '[data-id="note"]').map((note) => note.textContent)).toContain('Actions run only from a stored structure, so this one shows none.');
+        });
     });
 });
