@@ -40,8 +40,9 @@ force-app/main/default/     THE PACKAGE
   customPermissions/  Reform_Access_Lens (checked by ReformLens before it answers)
 
 skills/reform-blueprints/   A Claude Code skill: designing, checking and storing Reform blueprints and
-                            structures. scripts/reform_bundle.py checks a bundle offline and writes the
-                            Apex that stores it (--dry-run rolls back); test_reform_bundle.py tests it
+                            structures. scripts/reform_bundle.py checks a bundle offline, writes the Apex
+                            that stores it and checks what the navigator will send (--dry-run rolls
+                            back), and reads sf's result; test_reform_bundle.py tests it
 .claude-plugin/             The repository as a Claude Code plugin and marketplace (claude plugin validate .)
 
 subscriber/main/default/    AN ORG'S OWN SIDE (source only)

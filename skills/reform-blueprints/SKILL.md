@@ -70,21 +70,34 @@ when what they want needs a version they do not have.
    reports what the org never will: unknown keys, keys a stored record cannot hold, edges and
    `{~alias}` that name no node, and blueprints saved in the wrong order. For blueprints the org
    already has, add `--stored-file <an export of them>` or `--stored name1,name2`.
-5. **Dry-run it in the org:**
-   `python ${CLAUDE_SKILL_DIR}/scripts/reform_bundle.py apex bundle.json --dry-run --out reform-dry.apex`,
-   then `sf apex run --file reform-dry.apex` (ask first: it contacts the org). Write the file with
-   `--out`, not `>`: in PowerShell `>` writes UTF-16, which `sf` cannot read. Read the lines with
-   `REFORM`:
+5. **Dry-run it in the org.** Ask first: the `sf` step contacts the org.
+
+   ```bash
+   python ${CLAUDE_SKILL_DIR}/scripts/reform_bundle.py apex bundle.json --dry-run --out reform-dry.apex
+   sf apex run --file reform-dry.apex --json > reform-dry.json
+   python ${CLAUDE_SKILL_DIR}/scripts/reform_bundle.py read reform-dry.json
+   ```
+
+   Write the Apex with `--out`, not `>`: in PowerShell `>` writes UTF-16, which `sf` cannot read
+   (`read` copes with UTF-16 either way). Run `sf` yourself rather than from a script of your own,
+   so that the person sees each call that reaches the org. `read` prints the `REFORM` lines and
+   exits with 1 when anything was refused, failed a check or could not be checked:
    - each blueprint is `SAVED`, or `REFUSED` with the platform's reasons (unknown fields, rules
      that do not parse, bad paths);
    - each edge is checked against the org's schema (`EDGE`): the field exists on the child, is a
-     lookup, and points at the parent's object.
+     lookup, and points at the parent's object;
+   - wherever the structure adds to a stored blueprint (a node's own definition, an edge's
+     `filter` or `opens` path, the `startFilter`), what the navigator will send is laid over what
+     the org holds and checked by Reform's own save (`SENT`). A clash with a stored element, a
+     filter that does not parse (a quoted `{~alias.Id}`) or a column that does not resolve shows
+     here. A filter is checked as a rule (it parses, its paths resolve), not run as SOQL.
 
-   Everything is rolled back at the end. Fix the bundle and repeat until nothing is refused.
+   Everything is rolled back at the end. Fix the bundle and repeat until `read` says all is well.
 6. **Store it:** the same without `--dry-run`. It updates a blueprint whose API name exists and
    inserts the rest, each in its own statement, in an order where a blueprint is saved before any
    that names it. On an update, a key in the entry is written, a key set to `null` clears its
-   field, and a key left out keeps what is stored.
+   field, and a key left out keeps what is stored. The `SENT` checks run here too, and are rolled
+   back.
 7. **Place the component.** Use the Lightning App Builder, or a FlexiPage. The navigator takes
    `structureName` (and optionally `startNode`, `title`, `pageSize`); the panel takes
    `blueprintName`, and on a record page `parentField`.
@@ -143,6 +156,12 @@ Each entry becomes one record. A stored record holds these keys and no others:
 only in a definition sent at run time: a structure's node lays them over a stored blueprint (below).
 A table placed on its own (`reformPanel` with a `blueprintName`) can still be narrowed: a field
 element with a `fixedValue` filters the table, and is stamped on every record the form saves.
+
+**A value that differs from org to org** is written as a placeholder, which the store script fills
+from the org: `{{profile:Standard User}}` is that profile's Id, and `{{org:TimeZoneSidKey}}` is a
+field of the Organization record. A blueprint with one the script cannot fill is refused, with the
+reason. A new user's settings are the usual case:
+`{ "field": { "name": "ProfileId", "hidden": true, "defaultValue": "{{profile:Standard User}}" } }`.
 
 `${CLAUDE_SKILL_DIR}/examples/sales.json` is a whole bundle on standard objects that stores
 cleanly: accounts, contacts, open and closed deals, contact roles that open their contact, and
@@ -263,28 +282,32 @@ and the dry-run the ones marked *(dry-run)*.
 3. **Saving a structure checks almost nothing.** It checks that the JSON parses and that every
    stored blueprint it names exists. Edges, `opens`, `{~alias}` and an inline node definition's
    fields are checked only when a person opens the navigator. An edge on a lookup to the wrong
-   object just lists nothing *(dry-run)*. Prefer stored blueprints for anything with fields, so
-   the save checks them, and keep a node's overlay to filters, labels and flags.
-4. **An overlay adds to lists.** A node's `{ "name": "stored", "elements": [...] }` puts its elements
-   *before* the stored ones. Repeating a field gives "already has an element". To change a stored
-   element, send the field in `parameters`: that adjusts the existing element.
+   object just lists nothing *(dry-run: `EDGE` and `SENT`)*. Prefer stored blueprints for anything
+   with fields, so the save checks them, and keep a node's overlay to filters, labels and flags.
+4. **An overlay adds to lists** *(check when the stored blueprint is in the bundle or
+   `--stored-file`; dry-run always)*. A node's `{ "name": "stored", "elements": [...] }` puts its
+   elements *before* the stored ones, and does not replace them. Restating a stored field gives
+   "already has an element". To change a stored element, send the field in `parameters`: that
+   adjusts the existing element.
 5. **Order of saving** *(check)*. A blueprint named by `create`, `pick` or a structure must be stored
    in an earlier statement than the one that names it; the store script orders them. A blueprint
    cannot `pick` from itself until it has been stored once.
-6. **`{~alias.Id}` is filled in quoted** *(check)*. Quoting it again breaks the rule.
-7. **`opens` with a `path` names the target's `Name` field.** `Case`, `Task` and share rows have none,
-   so for them give `opens` the node only, and mark the child blueprint's own column `open`
-   (`Case.CaseNumber`) *(dry-run)*.
-8. **A fixed value filters too.** Settings for a new record (`IsActive` false, a profile) belong in
-   `hidden` fields with a `defaultValue`. A `fixedValue` there would also hide every row that does
-   not match.
+6. **`{~alias.Id}` is filled in quoted** *(check, dry-run)*. Quoting it again breaks the rule.
+7. **`opens` with a `path` names the target's `Name` field** *(dry-run)*. `Case`, `Task` and share
+   rows have none, so for them give `opens` the node only, and mark the child blueprint's own column
+   `open` (`Cases.CaseNumber` on a case contact role).
+8. **A fixed value filters, and is stamped.** Settings for a new record (`IsActive` false, a profile)
+   belong in `hidden` fields with a `defaultValue`. A `fixedValue` there would also hide every row
+   that does not match. The other way round, fixing `IsActive` to true to list only active users
+   would also make every user created in that table active. When a table must be narrowed by a
+   field that new records set differently, say so to the user rather than pick one silently.
 9. **A child's lookup must hold the parent's own Id.** A Person Account's contact rows hold its
    contact's Id, not the account's, so they are not an edge down from the account.
 10. **`updateable: false` hides the field on an existing record.** It does not draw it read-only.
 
 ## Before finishing
 
-- Did `check` pass, and did the dry-run print `SAVED` for every blueprint and no `EDGE` problem?
+- Did `check` pass, and did `read` say that the dry run saved and checked everything?
 - Does every key the user needs exist in the installed Unify version (the table above)?
 - Is every table that should be narrowed narrowed: by an edge, a node's `filters`, a
   `startFilter`, or a `fixedValue` on a stored blueprint?

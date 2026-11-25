@@ -195,6 +195,107 @@ class RecordsTest(unittest.TestCase):
         text.decode('utf-8')
 
 
+class NavigatorCheckTest(unittest.TestCase):
+    """What the dry run lays over the stored blueprints and has Reform's trigger check."""
+
+    def test_only_what_a_structure_adds_is_checked(self):
+        checks = reform_bundle.navigator_checks({
+            'start': 'account', 'startFilter': "Type = 'Customer'",
+            'nodes': {
+                'account': 'accounts',
+                'contact': {'blueprint': 'contacts'},
+                'case': {'blueprint': {'name': 'cases', 'parameters': [{'name': 'Priority', 'required': True}]}, 'label': 'Case'},
+                'role': 'roles',
+            },
+            'edges': [
+                {'parent': 'account', 'child': 'contact', 'field': 'AccountId'},
+                {'parent': 'contact', 'child': 'case', 'field': 'ContactId', 'filter': 'AccountId = {~account.Id}'},
+                {'parent': 'case', 'child': 'role', 'field': 'CasesId', 'opens': {'node': 'contact', 'path': 'ContactId'}},
+                {'parent': 'account', 'child': 'case', 'field': 'AccountId', 'filter': 'IsClosed = false', 'only': 'up'},
+            ],
+        })
+        by_where = {c['where']: c['definition'] for c in checks}
+        self.assertEqual(['node case', 'start list', 'edge 2 (case under contact) list', 'edge 3 (role under case) list'], list(by_where))
+        self.assertEqual({'name': 'cases', 'parameters': [{'name': 'Priority', 'required': True}]}, by_where['node case'])
+        self.assertEqual({'name': 'accounts', 'filters': ["Type = 'Customer'"]}, by_where['start list'])
+        self.assertEqual(["AccountId = '001000000000000AAA'"], by_where['edge 2 (case under contact) list']['filters'],
+                         'filled in quoted, as the navigator fills it; only the identity of the node is kept')
+        self.assertNotIn('parameters', by_where['edge 2 (case under contact) list'])
+        self.assertEqual('Contact.Name', by_where['edge 3 (role under case) list']['columns'][0]['name'])
+
+    def test_a_quoted_reference_reaches_the_org_quoted_twice(self):
+        checks = reform_bundle.navigator_checks({'nodes': {'a': 'accounts', 'c': 'contacts'}, 'edges': [
+            {'parent': 'a', 'child': 'c', 'field': 'AccountId', 'filter': "AccountId = '{~a.Id}'"}]})
+        self.assertEqual(["AccountId = ''001000000000000AAA''"], checks[0]['definition']['filters'])
+
+    def test_name_column_for(self):
+        self.assertEqual('Contact.Account.Name', reform_bundle.name_column_for('Contact.AccountId'))
+        self.assertEqual('Primary_Owner__r.Name', reform_bundle.name_column_for('Primary_Owner__c'))
+        self.assertEqual('Name', reform_bundle.name_column_for('Id'))
+
+    def test_the_bundle_carries_the_checks_to_the_apex(self):
+        with open(os.path.join(HERE, '..', 'examples', 'sales.json'), encoding='utf-8') as handle:
+            _, _, order = checked(json.load(handle))
+        checks = order[-1]['_checks']
+        self.assertIn('node closed_deal', [c['where'] for c in checks])
+        self.assertEqual(3, len(checks), 'the closed_deal overlay and the two filtered deal lists')
+
+
+class PlaceholderTest(unittest.TestCase):
+    def test_only_profile_and_org_placeholders(self):
+        errors, _, _ = checked({'blueprints': [{'name': 'u', 'sobjectName': 'User', 'elements': [
+            {'field': {'name': 'ProfileId', 'hidden': True, 'defaultValue': '{{profile:Standard User}}'}},
+            {'field': {'name': 'TimeZoneSidKey', 'hidden': True, 'defaultValue': '{{org:TimeZoneSidKey}}'}},
+            {'field': {'name': 'LocaleSidKey', 'hidden': True, 'defaultValue': '{{locale}}'}},
+        ]}]})
+        self.assertEqual(1, len(errors), errors)
+        one(errors, '{{locale}} is not a placeholder')
+
+    def test_the_apex_fills_them_with_a_bound_query(self):
+        _, order = reform_bundle.check_bundle({'blueprints': [{'name': 'u', 'sobjectName': 'User'}]}, [])
+        text = reform_bundle.apex(order, True)
+        self.assertIn('WHERE Name = :wantedValue', text, 'the profile name is bound, never written into the query')
+        self.assertIn("Schema.SObjectType.Organization.fields.getMap().containsKey", text, 'an org field is checked before it is queried')
+
+
+class ReadTest(unittest.TestCase):
+    def write(self, name, data, encoding='utf-8'):
+        path = os.path.join(HERE, name)
+        with open(path, 'wb') as handle:
+            handle.write(data.encode(encoding))
+        self.addCleanup(os.remove, path)
+        return path
+
+    def output(self, *lines, success=True):
+        logs = '\n'.join(f'12:00:00.1 (1)|USER_DEBUG|[{n}]|DEBUG|{line}' for n, line in enumerate(lines, 1))
+        return ' >   Warning: @salesforce/cli update available.\n' + json.dumps({'status': 0, 'result': {
+            'success': success, 'compiled': True, 'compileProblem': '', 'exceptionMessage': '', 'logs': logs}})
+
+    def test_all_well(self):
+        path = self.write('_ok.json', self.output('REFORM DRY RUN into Reform_Blueprint__c', 'REFORM SAVED a (new)', 'REFORM SENT x node a: OK'))
+        lines, healthy = reform_bundle.read_result(path)
+        self.assertTrue(healthy)
+        self.assertEqual(3, len(lines))
+
+    def test_powershell_utf16_and_a_problem(self):
+        text = self.output('REFORM SAVED a (new)', 'REFORM SENT x node a: stored element 2 of cases: Subject already has an element')
+        path = self.write('_ps.json', '﻿' + text, encoding='utf-16-le')
+        lines, healthy = reform_bundle.read_result(path)
+        self.assertFalse(healthy)
+        self.assertIn('already has an element', lines[-1])
+
+    def test_refused_and_not_checked_fail(self):
+        for n, line in enumerate(('REFORM REFUSED a: no', 'REFORM NOT CHECKED x edge 1: no blueprint', 'REFORM EDGE x edge 1 (c under a, F): no')):
+            path = self.write(f'_bad{n}.json', self.output(line))
+            self.assertFalse(reform_bundle.read_result(path)[1], line)
+
+    def test_a_compile_problem(self):
+        path = self.write('_compile.json', json.dumps({'result': {'compiled': False, 'line': 12, 'compileProblem': 'Unexpected token'}}))
+        lines, healthy = reform_bundle.read_result(path)
+        self.assertFalse(healthy)
+        self.assertIn('line 12', lines[0])
+
+
 class ApexTest(unittest.TestCase):
     def test_the_bundle_survives_the_apex_string(self):
         bundle = {'blueprints': [{'name': 'a', 'sobjectName': 'Case', 'elements': [
