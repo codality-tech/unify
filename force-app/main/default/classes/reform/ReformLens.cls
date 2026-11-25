@@ -70,8 +70,9 @@ public with sharing class ReformLens {
       return levels;
     }
     try {
-      // Inline: the framework always selects Id, and UserRecordAccess takes only RecordId,
-      // MaxAccessLevel and its Has*Access fields.
+      // Inline: the framework always selects Id (Injectify 0.4.0), and UserRecordAccess takes only
+      // RecordId, MaxAccessLevel and its Has*Access fields.
+      // code-analyzer-suppress(pmd:InjectifyInlineQuery)
       for (UserRecordAccess answer : [
         SELECT RecordId, MaxAccessLevel
         FROM UserRecordAccess
@@ -79,6 +80,7 @@ public with sharing class ReformLens {
       ]) {
         levels.put(answer.RecordId, answer.MaxAccessLevel);
       }
+      // code-analyzer-unsuppress(pmd:InjectifyInlineQuery)
     } catch (QueryException unanswerable) {
       // A kind of record the platform does not answer for: left out, not reported as unseen.
       return new Map<Id, String>();

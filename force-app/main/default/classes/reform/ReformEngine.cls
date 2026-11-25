@@ -324,11 +324,14 @@ public with sharing class ReformEngine {
 
   // What sharing lets the user do with one record. Object permissions are checked separately.
   private UserRecordAccess access(Id recordId) {
+    // Inline: the framework always selects Id (Injectify 0.4.0), and UserRecordAccess refuses it.
+    // code-analyzer-suppress(pmd:InjectifyInlineQuery)
     List<UserRecordAccess> found = [
       SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess
       FROM UserRecordAccess
       WHERE UserId = :UserInfo.getUserId() AND RecordId = :recordId
     ];
+    // code-analyzer-unsuppress(pmd:InjectifyInlineQuery)
     if (found.isEmpty() || !found[0].HasReadAccess) {
       throw new ReformException('That ' + plan.label + ' does not exist, or you cannot see it');
     }

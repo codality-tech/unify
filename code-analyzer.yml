@@ -1,0 +1,14 @@
+# Salesforce Code Analyzer settings for this repository (plugin 5.16.0, PMD 7).
+#
+# Loads the Injectify rules (InjectifyInlineQuery, InjectifyInlineDml) from the framework
+# repository, which must be checked out beside this one as ../injectify. Without it the PMD engine
+# does not start, so no PMD rule runs here (the run reports one UninstantiableEngineError).
+#
+# Run only those rules:
+#   sf code-analyzer run --rule-selector Injectify --workspace force-app --workspace subscriber --view detail
+#
+# They are also tagged Recommended, so a plain `sf code-analyzer run` includes them too.
+engines:
+  pmd:
+    custom_rulesets:
+      - ../injectify/skills/injectify-apex/pmd/injectify-rules.xml
