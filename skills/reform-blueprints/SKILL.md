@@ -27,10 +27,9 @@ Most mistakes in a structure are not, so check structures yourself.
 | Component in a FlexiPage | `unif:reformNavigator`, `unif:reformPanel` | chosen in the Lightning App Builder |
 | Permission set a user needs | `unif__Reform` | `Reform` |
 
-The store script below works out the prefix for itself. It has run in Unify's own scratch org, but
-not yet in an org with the package installed, so read its first `REFORM` lines there with care.
-Object and field names *inside* blueprints are the org's own (`Account`, `Property__c`) and never
-take `unif__`.
+The store script below works out the prefix for itself: its first line says which object it writes
+to. Object and field names *inside* blueprints are the org's own (`Account`, `Property__c`) and
+never take `unif__`.
 
 ## Check the version first
 

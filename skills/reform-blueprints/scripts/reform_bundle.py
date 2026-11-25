@@ -14,10 +14,10 @@ cannot hold, a structure's edges, opens and {~alias} references, and the order o
 rules and paths are the org's to check: the Apex saves each blueprint through Reform's own trigger,
 which refuses a blueprint with a mistake and says why, and checks each edge against the org's schema.
 
-The Apex looks up whether the org has Unify installed (unif__ names) or as source (no namespace).
-It has run in Unify's own scratch org; the unif__ branch has not yet run in an org with the package
-installed. A key present in an entry is written, a key set to null clears its field, and a key left
-out keeps what is stored. With --dry-run it rolls everything back at the end.
+The Apex looks up whether the org has Unify installed (unif__ names) or as source (no namespace),
+and its first line says which. Both have been run: Unify's scratch org, and an org with Unify
+0.3.0-5 installed. A key present in an entry is written, a key set to null clears its field, and a
+key left out keeps what is stored. With --dry-run it rolls everything back at the end.
 """
 import argparse
 import difflib
@@ -522,6 +522,7 @@ SObjectType blueprintType = everything.get(ns + 'reform_blueprint__c');
 if (blueprintType == null) {
   System.debug('REFORM STOPPED: this org has no Reform_Blueprint__c. Is Unify installed?');
 } else {
+  System.debug('REFORM ' + (dryRun ? 'DRY RUN' : 'STORING') + ' into ' + ns + 'Reform_Blueprint__c');
   Map<String, SObjectField> blueprintFields = blueprintType.getDescribe().fields.getMap();
   String apiField = ns + 'Api_Name__c';
   String objectField = ns + 'Sobject_Name__c';
