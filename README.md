@@ -17,6 +17,7 @@ Names written as text (in a rule, a plan, a format, a blueprint or a filter) are
 | Rollup | `RollupHandler`, `Rollups.changed`, `Rollups.guardDelete`, `Rollups.recalculate`, `Rollups.sweep`, `RollupJobs.Nightly`, and `Rollup_Rule__mdt` records |
 | Clone | `Cloner.copy`, the flow action `CloneAction`, and `Clone_Step__mdt` records |
 | Import | `Importer.load`, `Importer.check`, `ImportResult`, the component `importPanel`, and `Import_Format__mdt` records with their columns |
+| Shares | `Shares.of`, `Shares.IShareObject` and `Shares.GeneralException`: the share rows of any object, built and queried. Not a solution yet: the start of one |
 
 Those Apex names are `global`. Everything else in the package is its own business and can change.
 
@@ -624,6 +625,45 @@ The Rollup solution's triggers fire as the rows are saved, so the parents' total
 - There is no flow action, and no background job: a file is loaded while the person waits.
 
 Not tested: a file of tens of thousands of rows, the two download links (what they hold is tested; clicking them in a browser is not), and the component in any browser but Chrome.
+
+## Shares
+
+`Shares` works out an object's share object from the object's type, so one piece of code reads and writes the share rows of any object that has them, without a class per share table. It is the start of a sharing solution: the paths a record is shared along (a household's accounts to its advisor's team, say) come next, built on it.
+
+```apex
+Shares.IShareObject accountShares = Shares.of(Account.SObjectType);
+
+// The account to the group, not its opportunities or cases
+SObject row = accountShares.make(accountId, groupId, new Map<String, String>{
+    'AccountAccessLevel' => 'Edit', 'OpportunityAccessLevel' => 'None', 'CaseAccessLevel' => 'None' });
+
+// Where a share object has one access field, the level alone
+SObject unit = Shares.of(FinancialAccount.SObjectType).make(financialAccountId, groupId, 'Edit');
+
+List<SObject> manual = accountShares.queryOf(accountIds, 'Manual').run(); // the Manual rows of these accounts
+List<SObject> toGroups = accountShares.queryTo(groupIds, null).run();      // the rows to these groups, of any cause
+Id sharedId = accountShares.recordOf(manual[0]);
+```
+
+(A local named `shares` would hide the class: Apex names are case-insensitive.)
+
+| Object | Share object | Field that names the record | Access fields |
+| --- | --- | --- | --- |
+| `Account` | `AccountShare` | `AccountId` | `AccountAccessLevel`, `OpportunityAccessLevel`, `CaseAccessLevel`, `ContactAccessLevel` |
+| `Opportunity`, `Case`, `Contact`, `Lead`, `Individual` | `<Name>Share` | `<Name>Id` | `<Name>AccessLevel` |
+| Most newer standard objects (`FinancialAccount`, `BranchUnit`, `WorkOrder`) | `<Name>Share` | `ParentId` | `AccessLevel` |
+| A custom object, `Job__c` | `Job__Share` | `ParentId` | `AccessLevel` |
+
+The share object is found by its name, and the field that names the record and the access fields are read from its fields (`token()`, `recordField()`, `accessFields()`).
+
+- `make` sets the record, the user or group, and the levels you name, and nothing else. A level alone is refused where the share object has several access fields, so a level meant for the account is never given to its opportunities and cases as well.
+- What a row gives is what you pass, never what the describe says the running user may set: a user who cannot share builds the same row as an administrator.
+- The row cause is Manual unless you name another, such as an Apex sharing reason (`make(recordId, groupId, levels, 'Advisor__c')`). Manual is left off the row: a row saved without a cause is Manual.
+- `queryOf` and `queryTo` select the record, the user or group, the row cause and every access field, and return an `inj.IQuery`: add conditions or a limit before `run()`. A null row cause reads every cause. Where accounts are Public Read/Write, as in a new org, `AccountShare` holds no rows at all, not even the owner's.
+- `Shares.of(App.s.model(Account.SObjectType))` builds the queries through the org's own application, so its scheme runs them (an `inj.MockScheme` in a test). `Shares.of(Account.SObjectType)` uses `Unify.s`.
+- `Shares.GeneralException` is thrown for an object without a share object, an access field the share object does not have, a record of another object, and an Id that is neither a user nor a group. A custom object has a share object while its default access, inside the org or to external users, is Private or Public Read Only: `Reform_Blueprint__c` is Public Read/Write inside and Private outside, and has one. A detail object and an activity have none.
+
+`SharesTest` saves a Manual row on `Reform_Private_Sample__c` and reads it back by record, by group and by row cause. The scratch org has no namespace, so a share object found by name inside the package (`unif__Reform_Private_Sample__Share`) is proved only by a package build.
 
 ## Demo
 
