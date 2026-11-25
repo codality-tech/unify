@@ -1,0 +1,125 @@
+{
+  "blueprints": [
+    {
+      "name": "sales_accounts",
+      "sobjectName": "Account",
+      "iconName": "standard:account",
+      "elements": [
+        { "width": 6, "field": { "name": "Name", "required": true } },
+        { "width": 6, "field": { "name": "Type" } },
+        { "width": 6, "field": { "name": "Industry" } },
+        { "width": 6, "field": { "name": "Phone" } },
+        { "field": { "name": "Website" } },
+        { "richtext": { "content": "Owner: <b>{!Owner.Name}</b>" } }
+      ],
+      "columns": [
+        { "name": "Name" },
+        { "name": "Type" },
+        { "name": "Industry" },
+        { "name": "Owner.Name", "label": "Owner" }
+      ]
+    },
+    {
+      "name": "sales_contacts",
+      "sobjectName": "Contact",
+      "iconName": "standard:contact",
+      "elements": [
+        { "width": 6, "field": { "name": "FirstName" } },
+        { "width": 6, "field": { "name": "LastName", "required": true } },
+        { "width": 6, "field": { "name": "Email" } },
+        { "width": 6, "field": { "name": "Phone" } },
+        { "field": { "name": "AccountId" } }
+      ],
+      "columns": [
+        { "name": "Name" },
+        { "name": "Email" },
+        { "name": "Phone" },
+        { "name": "Account.Name", "label": "Account" }
+      ]
+    },
+    {
+      "name": "sales_opportunities",
+      "sobjectName": "Opportunity",
+      "label": "Deal",
+      "pluralLabel": "Deals",
+      "iconName": "standard:opportunity",
+      "elements": [
+        { "field": { "name": "Name", "required": true } },
+        { "field": { "name": "AccountId" } },
+        { "width": 6, "field": { "name": "StageName" } },
+        { "width": 6, "field": { "name": "CloseDate" } },
+        { "width": 6, "field": { "name": "Amount" } },
+        { "width": 6, "visible": "Amount > 100000", "field": { "name": "NextStep", "defaultValue": "Brief the account team" } },
+        { "visible": "AccountId != null", "richtext": { "content": "Account owner: <b>{!Account.Owner.Name}</b>" } }
+      ],
+      "columns": [
+        { "name": "Name" },
+        { "name": "StageName", "label": "Stage" },
+        { "name": "Amount" },
+        { "name": "CloseDate", "label": "Close" }
+      ]
+    },
+    {
+      "name": "sales_contact_roles",
+      "sobjectName": "OpportunityContactRole",
+      "label": "Contact role",
+      "pluralLabel": "People",
+      "elements": [
+        { "field": { "name": "ContactId", "required": true, "create": { "blueprint": "sales_contacts" } } },
+        { "width": 6, "field": { "name": "Role" } },
+        { "width": 6, "field": { "name": "IsPrimary" } }
+      ],
+      "columns": [
+        { "name": "Contact.Name", "label": "Person", "open": true },
+        { "name": "Role" },
+        { "name": "IsPrimary", "label": "Primary" }
+      ]
+    },
+    {
+      "name": "sales_cases",
+      "sobjectName": "Case",
+      "namingField": "CaseNumber",
+      "iconName": "standard:case",
+      "elements": [
+        { "field": { "name": "Subject", "required": true } },
+        { "width": 6, "field": { "name": "Priority" } },
+        { "width": 6, "field": { "name": "Origin", "defaultValue": "Phone" } },
+        { "visible": "Priority = 'High'", "richtext": "A high-priority case is answered within four hours." },
+        { "width": 6, "field": { "name": "ContactId" } },
+        { "width": 6, "field": { "name": "AccountId" } },
+        { "field": { "name": "Description" } }
+      ],
+      "columns": [
+        { "name": "CaseNumber", "label": "Case" },
+        { "name": "Subject" },
+        { "name": "Status" },
+        { "name": "Priority" }
+      ]
+    },
+    {
+      "name": "sales_explorer",
+      "sobjectName": "Account",
+      "label": "Sales explorer",
+      "structure": {
+        "start": "account",
+        "nodes": {
+          "account": { "blueprint": "sales_accounts", "label": "Account" },
+          "open_deal": { "blueprint": "sales_opportunities", "label": "Open deal" },
+          "closed_deal": { "blueprint": { "name": "sales_opportunities", "createable": false }, "label": "Closed deal" },
+          "role": { "blueprint": "sales_contact_roles", "label": "Contact role" },
+          "contact": { "blueprint": "sales_contacts", "label": "Contact" },
+          "case": { "blueprint": "sales_cases", "label": "Case" }
+        },
+        "edges": [
+          { "parent": "account", "child": "open_deal", "field": "AccountId", "filter": "IsClosed = false", "label": "Open deals" },
+          { "parent": "account", "child": "closed_deal", "field": "AccountId", "filter": "IsClosed = true", "label": "Closed deals" },
+          { "parent": "open_deal", "child": "role", "field": "OpportunityId", "label": "People", "opens": "contact" },
+          { "parent": "closed_deal", "child": "role", "field": "OpportunityId", "label": "People", "opens": "contact", "only": "down" },
+          { "parent": "account", "child": "contact", "field": "AccountId", "label": "Contacts" },
+          { "parent": "contact", "child": "case", "field": "ContactId", "label": "Cases" },
+          { "parent": "account", "child": "case", "field": "AccountId", "label": "Cases" }
+        ]
+      }
+    }
+  ]
+}

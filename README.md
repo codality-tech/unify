@@ -63,6 +63,8 @@ A blueprint names an object and lists:
 
 A blueprint is stored in a `Reform_Blueprint__c` record, sent by a component, or both: a component that sends `{ "name": "deal_form" }` plus a few keys of its own gets the stored blueprint with those keys laid over it.
 
+For coding agents, [skills/reform-blueprints](skills/reform-blueprints/SKILL.md) is a skill for designing blueprints and structures, with what goes wrong without an error. Its script checks a bundle offline, then writes the Apex that stores it, with a dry run that saves through Reform's own check, checks each edge against the org's schema and rolls back. In Claude Code, the repository is a plugin marketplace: `/plugin marketplace add codality-tech/unify`, then `/plugin install unify@unify`.
+
 ### A lookup that makes its record
 
 A lookup can offer to make the record it points at instead of picking one: a new company while entering a contact, a new person while adding them to an account's contacts. The element names a stored blueprint for that record:

@@ -1,0 +1,9 @@
+{
+  "name": "unify",
+  "description": "Build Reform forms, tables and navigators for an org with the Unify package (namespace unif): the reform-blueprints skill, with a script that checks a bundle of blueprints and writes the Apex that stores it.",
+  "author": { "name": "Codality", "url": "https://github.com/codality-tech" },
+  "homepage": "https://github.com/codality-tech/unify",
+  "repository": "https://github.com/codality-tech/unify",
+  "license": "MIT",
+  "keywords": ["salesforce", "reform", "unify", "injectify"]
+}

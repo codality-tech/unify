@@ -1,0 +1,15 @@
+{
+  "name": "unify",
+  "description": "Claude Code plugins for Unify, the solutions built on the Injectify Apex framework.",
+  "owner": {
+    "name": "Codality",
+    "url": "https://github.com/codality-tech"
+  },
+  "plugins": [
+    {
+      "name": "unify",
+      "source": "./",
+      "description": "Build Reform forms, tables and navigators for an org with the Unify package (namespace unif): the reform-blueprints skill, with a script that checks a bundle of blueprints and writes the Apex that stores it."
+    }
+  ]
+}

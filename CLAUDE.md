@@ -39,6 +39,11 @@ force-app/main/default/     THE PACKAGE
   permissionsets/     Import, Reform (what a user of the Reform components needs), Reform_Access_Lens, Reform_Showcase, Rollup_Sample
   customPermissions/  Reform_Access_Lens (checked by ReformLens before it answers)
 
+skills/reform-blueprints/   A Claude Code skill: designing, checking and storing Reform blueprints and
+                            structures. scripts/reform_bundle.py checks a bundle offline and writes the
+                            Apex that stores it (--dry-run rolls back); test_reform_bundle.py tests it
+.claude-plugin/             The repository as a Claude Code plugin and marketplace (claude plugin validate .)
+
 subscriber/main/default/    AN ORG'S OWN SIDE (source only)
   classes/            App (the org's entry point), Accounts, ExampleService, Scheme30/50/64,
                       BypassTriggers (the trigger switch an administrator assigns)
@@ -129,4 +134,6 @@ npx sfdx-lwc-jest
 
 - Every Apex class has a test class, and every component a `__tests__` folder. Change them together.
 - When a framework guide changes, the tests under `classes/guides/` are where its statements get checked.
-- Keep `README.md` in step with the code. A package version is built only with the user's approval: `sf package version create --package Unify --code-coverage --installation-key-bypass --wait 30`.
+- Keep `README.md` in step with the code. When Reform's keys or behaviour change, change the skill
+  with them: SKILL.md's key tables, its version table and "What fails without a word", and the key lists
+  in `reform_bundle.py` (`py -m unittest test_reform_bundle` from its folder). A package version is built only with the user's approval: `sf package version create --package Unify --code-coverage --installation-key-bypass --wait 30`.
