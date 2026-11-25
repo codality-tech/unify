@@ -1014,7 +1014,13 @@ def read_result(path):
         lines.append(f'sf reported: {data.get("message") or data.get("name") or data}')
     if result.get('exceptionMessage'):
         lines.append(f'Stopped by an exception: {result["exceptionMessage"]} {result.get("exceptionStackTrace") or ""}'.strip())
-    healthy = bool(result.get('success')) and not any(
+    done = [line for line in lines if line.startswith('REFORM DONE')]
+    if not done:
+        lines.append('No REFORM DONE line: the run did not finish, or its log was cut off (sf prints the log at its '
+                     'default level; do not lower it)')
+        return lines, False
+    counts = dict((what, int(n)) for n, what in re.findall(r'(\d+) (refused|edge problems|with problems|not checked)', done[-1]))
+    healthy = bool(result.get('success')) and not any(counts.values()) and not any(
         line.startswith(FAILING) or (line.startswith('REFORM SENT') and not line.endswith(': OK')) for line in lines)
     return lines, healthy
 

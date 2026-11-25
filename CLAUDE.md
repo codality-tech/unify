@@ -137,4 +137,7 @@ npx sfdx-lwc-jest
 - When a framework guide changes, the tests under `classes/guides/` are where its statements get checked.
 - Keep `README.md` in step with the code. When Reform's keys or behaviour change, change the skill
   with them: SKILL.md's key tables, its version table and "What fails without a word", and the key lists
-  in `reform_bundle.py` (`py -m unittest test_reform_bundle` from its folder). A package version is built only with the user's approval: `sf package version create --package Unify --code-coverage --installation-key-bypass --wait 30`.
+  in `reform_bundle.py` (`py -m unittest test_reform_bundle` from its folder). The script also copies
+  some of Reform's own behaviour, which must follow it: `filled` and `name_column_for` (from
+  `reformNavigator`'s `fill` and `nameColumnFor`), `navigator_checks` (what the navigator sends), and the
+  merge in its Apex (`ReformDefinition.over` and `ReformPlan.applyParameters`). A package version is built only with the user's approval: `sf package version create --package Unify --code-coverage --installation-key-bypass --wait 30`.

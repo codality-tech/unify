@@ -271,18 +271,31 @@ class ReadTest(unittest.TestCase):
         return ' >   Warning: @salesforce/cli update available.\n' + json.dumps({'status': 0, 'result': {
             'success': success, 'compiled': True, 'compileProblem': '', 'exceptionMessage': '', 'logs': logs}})
 
+    DONE = ('REFORM DONE (dry run, rolled back): 1 saved, 0 refused, 0 edge problems, '
+            '1 navigator definitions checked, 0 with problems, 0 not checked')
+
     def test_all_well(self):
-        path = self.write('_ok.json', self.output('REFORM DRY RUN into Reform_Blueprint__c', 'REFORM SAVED a (new)', 'REFORM SENT x node a: OK'))
+        path = self.write('_ok.json', self.output('REFORM DRY RUN into Reform_Blueprint__c', 'REFORM SAVED a (new)', 'REFORM SENT x node a: OK', self.DONE))
         lines, healthy = reform_bundle.read_result(path)
         self.assertTrue(healthy)
-        self.assertEqual(3, len(lines))
+        self.assertEqual(4, len(lines))
+
+    def test_nothing_read_is_not_all_well(self):
+        lines, healthy = reform_bundle.read_result(self.write('_empty.json', self.output()))
+        self.assertFalse(healthy, 'a successful run with no REFORM lines proves nothing')
+        self.assertIn('No REFORM DONE line', lines[-1])
+
+    def test_the_done_line_counts_decide(self):
+        done = self.DONE.replace('0 not checked', '2 not checked')
+        self.assertFalse(reform_bundle.read_result(self.write('_counts.json', self.output('REFORM SAVED a (new)', done)))[1])
 
     def test_powershell_utf16_and_a_problem(self):
-        text = self.output('REFORM SAVED a (new)', 'REFORM SENT x node a: stored element 2 of cases: Subject already has an element')
+        text = self.output('REFORM SAVED a (new)', 'REFORM SENT x node a: stored element 2 of cases: Subject already has an element',
+                           self.DONE.replace('0 with problems', '1 with problems'))
         path = self.write('_ps.json', '﻿' + text, encoding='utf-16-le')
         lines, healthy = reform_bundle.read_result(path)
         self.assertFalse(healthy)
-        self.assertIn('already has an element', lines[-1])
+        self.assertIn('already has an element', lines[1])
 
     def test_refused_and_not_checked_fail(self):
         for n, line in enumerate(('REFORM REFUSED a: no', 'REFORM NOT CHECKED x edge 1: no blueprint', 'REFORM EDGE x edge 1 (c under a, F): no')):
