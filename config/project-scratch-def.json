@@ -1,7 +1,6 @@
 {
   "orgName": "Demo company",
   "edition": "Developer",
-  "durationDays": 30,
   "features": ["EnableSetPasswordInApi"],
   "settings": {
     "lightningExperienceSettings": {
