@@ -186,6 +186,11 @@ public with sharing class ReformEngine {
       }
     }
     wanted.addAll(plan.fieldsRead);
+    // The record's own record type decides which picklist values the form offers.
+    SObjectField typeField = recordTypeField();
+    if (typeField != null) {
+      wanted.add(typeField);
+    }
     Set<SObjectField> visibleFields = new Set<SObjectField>();
     for (SObjectField field : wanted) {
       if (field.getDescribe().isAccessible()) {
@@ -343,7 +348,7 @@ public with sharing class ReformEngine {
     shown.objectName = model.name();
     shown.label = plan.label;
     shown.recordId = working.Id;
-    shown.recordTypeId = plan.recordTypeId;
+    shown.recordTypeId = recordTypeOf(working);
     shown.saved = false;
     shown.problems = plan.problems.clone();
     shown.parts = new List<ReformView.Part>();
@@ -385,7 +390,21 @@ public with sharing class ReformEngine {
     return shown;
   }
 
-  // A picklist's active values. They are the object's, not a record type's: Apex cannot see the latter.
+  // The object's record type field, or null when it has no record types.
+  private SObjectField recordTypeField() {
+    return model.describe().fields.getMap().get('RecordTypeId');
+  }
+
+  // The record type whose picklist values the form should offer: the record's own (as stored, or as
+  // the user just set it), else the blueprint's. Null leaves it to the component, which asks the UI
+  // API for the user's default.
+  private Id recordTypeOf(SObject working) {
+    Object own = recordTypeField() == null ? null : working.getPopulatedFieldsAsMap().get('RecordTypeId');
+    return own == null ? plan.recordTypeId : (Id) own;
+  }
+
+  // A picklist's active values. They are the object's, not a record type's: Apex cannot see the
+  // latter. The form narrows them to the record type's through the UI API, and falls back to these.
   private static List<ReformView.Choice> choices(DescribeFieldResult described) {
     List<ReformView.Choice> offered = new List<ReformView.Choice>();
     for (Schema.PicklistEntry entry : described.getPicklistValues()) {

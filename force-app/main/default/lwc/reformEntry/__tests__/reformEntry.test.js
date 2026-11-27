@@ -2,6 +2,7 @@ import { createElement } from 'lwc';
 import ReformEntry from 'c/reformEntry';
 import computeForm from '@salesforce/apex/ReformApi.form';
 import listPage from '@salesforce/apex/ReformApi.table';
+import { getObjectInfo, getPicklistValuesByRecordType } from 'lightning/uiObjectInfoApi';
 
 jest.mock('@salesforce/apex/ReformApi.form', () => ({ default: jest.fn() }), { virtual: true });
 // The table a lookup's record is chosen from is Reform's own list.
@@ -458,5 +459,55 @@ describe('c-reform-entry', () => {
         await element.save();
 
         expect(heard.mock.calls[0][0].detail).toEqual({ recordId: DEAL_ID, name: 'Big deal' });
+    });
+
+    it("offers the values of the record's record type, and keeps a value the record holds", async () => {
+        computeForm.mockResolvedValue(view({ recordId: DEAL_ID, recordTypeId: '012000000000005AAA' }));
+        const element = await mount();
+
+        expect(getPicklistValuesByRecordType.getLastConfig()).toEqual({ objectApiName: 'Opportunity', recordTypeId: '012000000000005AAA' });
+        getPicklistValuesByRecordType.emit({
+            picklistFieldValues: {
+                StageName: { values: [{ label: 'Qualify', value: 'Qualify', attributes: null, validFor: [] }] }
+            }
+        });
+        await flush();
+
+        expect(inputFor(element, 'StageName').options).toEqual([
+            { label: 'Qualify', value: 'Qualify' },
+            { label: 'Prospecting', value: 'Prospecting' }
+        ]);
+    });
+
+    it('offers the values of the default record type the UI API reports when neither the record nor the blueprint names one', async () => {
+        await mount();
+
+        expect(getObjectInfo.getLastConfig()).toEqual({ objectApiName: 'Opportunity' });
+        getObjectInfo.emit({ apiName: 'Opportunity', defaultRecordTypeId: '012000000000000AAA' });
+        await flush();
+
+        expect(getPicklistValuesByRecordType.getLastConfig()).toEqual({ objectApiName: 'Opportunity', recordTypeId: '012000000000000AAA' });
+    });
+
+    it('follows the record type the user chooses', async () => {
+        const typed = view({ recordTypeId: '012000000000005AAA' });
+        typed.parts.push(part({ name: 'RecordTypeId', label: 'Record Type', dataType: 'STRING', value: '012000000000005AAA' }));
+        computeForm.mockResolvedValue(typed);
+        const element = await mount();
+
+        change(inputFor(element, 'RecordTypeId'), { value: '012000000000006AAA' });
+        await flush();
+
+        expect(getPicklistValuesByRecordType.getLastConfig()).toEqual({ objectApiName: 'Opportunity', recordTypeId: '012000000000006AAA' });
+    });
+
+    it("keeps the server's values when the UI API cannot answer", async () => {
+        computeForm.mockResolvedValue(view({ recordTypeId: '012000000000005AAA' }));
+        const element = await mount();
+
+        getPicklistValuesByRecordType.error();
+        await flush();
+
+        expect(inputFor(element, 'StageName').options).toEqual([{ label: 'Prospecting', value: 'Prospecting' }]);
     });
 });

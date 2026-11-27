@@ -1,5 +1,6 @@
-import { LightningElement, api } from 'lwc';
+import { LightningElement, api, wire } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
+import { getObjectInfo, getPicklistValuesByRecordType } from 'lightning/uiObjectInfoApi';
 import computeForm from '@salesforce/apex/ReformApi.form';
 
 // How long to wait after a change before asking the server again, so typing is not a request per key.
@@ -43,6 +44,12 @@ const INPUT_SELECTOR = 'lightning-input, lightning-textarea, lightning-combobox,
  * { field, blueprint, label } for the host to show the new record's form; the record is saved there,
  * on its own and before this one (a user, a setup object, cannot be saved with an ordinary record),
  * and the host hands it back with usePickedRecord().
+ *
+ * A picklist offers the values of the record's record type: the one the user just chose, else the
+ * record's own or the blueprint's (the server says which), else the default the UI API reports for
+ * the user (their profile's; a new record can still be saved under another, see the README). They come from
+ * the UI API; where it cannot answer (an object it does not support), the server's list of every
+ * active value is offered instead. A value the record already holds stays on offer.
  */
 export default class ReformEntry extends LightningElement {
     /** The blueprint: a definition, { name } of a stored one, or both. */
@@ -71,6 +78,23 @@ export default class ReformEntry extends LightningElement {
     // Each request gets a number; an answer to anything but the latest is dropped.
     latestRequest = 0;
     connected = false;
+    // The object and record type whose picklist values the form offers, and what the UI API says.
+    picklistObject;
+    picklistRecordType;
+    defaultRecordType;
+    typeValues;
+
+    @wire(getObjectInfo, { objectApiName: '$picklistObject' })
+    wiredObjectInfo({ data }) {
+        this.defaultRecordType = data ? data.defaultRecordTypeId : undefined;
+        this.aimPicklists();
+    }
+
+    @wire(getPicklistValuesByRecordType, { objectApiName: '$picklistObject', recordTypeId: '$picklistRecordType' })
+    wiredTypeValues({ data }) {
+        // No answer (an object the UI API does not support) leaves the server's list in place.
+        this.typeValues = data ? data.picklistFieldValues : undefined;
+    }
 
     /** The record to edit; leave empty for a new one. */
     @api
@@ -159,6 +183,7 @@ export default class ReformEntry extends LightningElement {
             }
             this.failure = undefined;
             this.view = view;
+            this.aimPicklists();
             if (save) {
                 this.forgetChanges();
                 this.loadedRecordId = view.recordId;
@@ -178,9 +203,22 @@ export default class ReformEntry extends LightningElement {
         }
     }
 
+    // Points the picklist wires at the form's object and the record type whose values it offers.
+    aimPicklists() {
+        if (!this.view) {
+            return;
+        }
+        this.picklistObject = this.view.objectName;
+        const chosen = this.changes.RecordTypeId;
+        this.picklistRecordType = (typeof chosen === 'string' && chosen) || this.view.recordTypeId || this.defaultRecordType;
+    }
+
     handleChange(event) {
         const { field, kind, reactive } = event.target.dataset;
         this.changes = { ...this.changes, [field]: valueFrom(event, kind) };
+        if (field === 'RecordTypeId') {
+            this.aimPicklists();
+        }
         if (reactive === 'true') {
             window.clearTimeout(this.recomputeTimer);
             // eslint-disable-next-line @lwc/lwc/no-async-operation
@@ -334,11 +372,24 @@ export default class ReformEntry extends LightningElement {
         return this.view.parts
             .map((part, index) => ({ part, index }))
             .filter(({ part }) => part.visible)
-            .map(({ part, index }) => drawable(part, index, this.changes, this.made, this.picked, this.picking));
+            .map(({ part, index }) => drawable(part, index, this.changes, this.made, this.picked, this.picking, this.typeValues));
     }
 }
 
-function drawable(part, index, changes, made, picked, picking) {
+// The choices a picklist offers: the record type's values when the UI API gave them, else the
+// server's. A value already held that the record type does not list is kept, so it is not shown blank.
+function optionsFor(part, value, typeValues) {
+    const given = typeValues && typeValues[part.name];
+    if (!given) {
+        return part.options || [];
+    }
+    const offered = given.values.map((each) => ({ label: each.label, value: each.value }));
+    const held = typeof value === 'string' && value ? value.split(';') : [];
+    held.filter((each) => !offered.some((option) => option.value === each)).forEach((each) => offered.push({ label: each, value: each }));
+    return offered;
+}
+
+function drawable(part, index, changes, made, picked, picking, typeValues) {
     const type = part.dataType;
     const isField = part.kind === 'FIELD';
     // What the user typed stays on screen while a recompute is in flight.
@@ -373,7 +424,7 @@ function drawable(part, index, changes, made, picked, picking) {
         createLabel: part.createLabel,
         canPick: isLookup && !!part.pickBlueprint && !part.readOnly,
         isPicking: isLookup && picking === part.name,
-        options: part.options || [],
+        options: isPicklist || isMultiPicklist ? optionsFor(part, value, typeValues) : part.options || [],
         kind: type,
         inputType: INPUT_TYPES[type] || 'text',
         formatter: FORMATTERS[type],

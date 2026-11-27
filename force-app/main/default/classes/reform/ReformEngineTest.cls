@@ -182,6 +182,30 @@ private class ReformEngineTest {
     Assert.areEqual('Wait', stored.NextStep, 'what was not sent is left alone');
   }
 
+  // The form names the record type whose picklist values a component should offer: the record's own.
+  // Which branch runs depends on the org: Account has a RecordTypeId field only where it has types.
+  @IsTest
+  static void anEditedRecordsFormNamesItsOwnRecordType() {
+    String companyForm = '{"sobjectName":"Account","elements":[{"field":{"name":"Name"}},{"field":{"name":"Industry"}}]}';
+    Id ownType;
+    for (Schema.RecordTypeInfo info : Schema.SObjectType.Account.getRecordTypeInfos()) {
+      if (!info.isMaster() && info.isActive() && info.isAvailable()) {
+        ownType = info.getRecordTypeId();
+      }
+    }
+    Account stored = new Account(Name = 'Acme');
+    if (ownType != null) {
+      stored.put('RecordTypeId', ownType);
+    }
+    insert stored;
+
+    ReformView.Form edited = engineFor(companyForm).form(new Map<String, Object>{ 'Id' => stored.Id }, false);
+    ReformView.Form blank = engineFor(companyForm).form(null, false);
+
+    Assert.areEqual(ownType, edited.recordTypeId, 'the record\'s own record type, or none where Account has none');
+    Assert.isNull(blank.recordTypeId, 'a new record with no record type in its blueprint leaves it to the user\'s default');
+  }
+
   @IsTest
   static void aRecordThatIsNotThereIsReported() {
     Id nobody = Opportunity.SObjectType.getDescribe().getKeyPrefix() + '000000000001';

@@ -45,7 +45,7 @@ the org, so ask before running it.
 | 0.3.0-4 | `reformNavigator` and `Structure__c`; `open` on a column; `lookupTo` |
 | 0.3.0-6 | `pick` on a lookup; a fixed value on a field no record can be given |
 | 0.3.0-7 | the search box on every table |
-| not in a package yet | `actions` on a node; the access lens; `reformScaffold` |
+| not in a package yet | `actions` on a node; the access lens; `reformScaffold`; picklists narrowed to the record type |
 
 Versions after 0.2.0 are betas, which install only in scratch orgs and sandboxes. Tell the user
 when what they want needs a version they do not have.
@@ -145,7 +145,7 @@ Each entry becomes one record. A stored record holds these keys and no others:
 | `name` | `Api_Name__c` | Required and unique, in any case. Components name the blueprint by it. |
 | `sobjectName` | `Sobject_Name__c` | Required, even on a record that only holds a structure. |
 | `label`, `pluralLabel` | `Label__c`, `Label_Plural__c` | The object's own labels when left out. |
-| `recordTypeDeveloperName` | `Record_Type_Developer_Name__c` | The table lists that record type only. |
+| `recordTypeDeveloperName` | `Record_Type_Developer_Name__c` | The table lists that record type only, and a new record's form offers that record type's picklist values. |
 | `namingField` | `Naming_Field__c` | The title field, for an object whose name field is not `Name`. |
 | `iconName` | `Icon_Name__c` | An SLDS icon, `standard:account`. |
 | `elements` | `Elements__c` | A JSON list, at most 20,000 characters. |

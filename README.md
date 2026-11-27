@@ -256,6 +256,10 @@ A component is given a blueprint as an object: a whole definition, `{ name: 'dea
 
 A form is computed from the values a component holds and is never written until `save` is asked for, so a component can ask again after every change to a field marked `reactive`. Rules and merge fields that read through a lookup see the parent the user has just picked, not the one stored.
 
+A picklist offers its record type's values, as the standard edit page does. The record type is the one the user picks on the form, else the record's own or the blueprint's `recordTypeDeveloperName`, else the default the UI API reports for the user. The values come from the UI API in the browser, because Apex sees only every active value. Where the UI API cannot answer, the form offers every active value. A value the record already holds stays on offer even when its record type does not list it.
+
+Not handled: some users get their record types only from permission sets while their profile's default is the master. For them the platform saves a new record under one of those record types, but the UI API still reports the master as the default. A new record's form then offers the master's values. A blueprint that names `recordTypeDeveloperName` avoids it.
+
 ### Access
 
 A user of a Reform form or table needs the `Reform` permission set (`unif__Reform` in a subscriber org), from version 0.3.0. It grants the one thing the components need, access to the Apex class `ReformApi`, and nothing else. Assign it directly or put it in a permission set group with the org's own sets, so that a later version can add to it without the org's sets changing. Without it, the panel says "You do not have access to the Apex class named 'ReformApi'". An administrator never sees that message: Author Apex opens every class. The access lens also needs `Reform_Access_Lens`, which grants the custom permission of the same name; give it to administrators and architects, not to everyone.
