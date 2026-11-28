@@ -200,10 +200,26 @@ private class ReformEngineTest {
     insert stored;
 
     ReformView.Form edited = engineFor(companyForm).form(new Map<String, Object>{ 'Id' => stored.Id }, false);
-    ReformView.Form blank = engineFor(companyForm).form(null, false);
 
     Assert.areEqual(ownType, edited.recordTypeId, 'the record\'s own record type, or none where Account has none');
-    Assert.isNull(blank.recordTypeId, 'a new record with no record type in its blueprint leaves it to the user\'s default');
+  }
+
+  @IsTest
+  static void aNewRecordIsSavedUnderTheRecordTypeItsFormOffers() {
+    String companyForm = '{"sobjectName":"Account","elements":[{"field":{"name":"Name"}},{"field":{"name":"Industry"}}]}';
+
+    ReformView.Form blank = engineFor(companyForm).form(null, false);
+    ReformView.Form saved = engineFor(companyForm).form(new Map<String, Object>{ 'Name' => 'Acme' }, true);
+
+    Assert.isNotNull(saved.recordId, 'saved');
+    if (blank.recordTypeId == null) {
+      return; // Account has no record types here, or the platform chooses: the form offers every active value
+    }
+    Assert.areEqual(blank.recordTypeId, saved.recordTypeId, 'the save stamps the record type whose values the blank form offered');
+    Assert.isFalse(
+      Schema.SObjectType.Account.getRecordTypeInfosById().get(blank.recordTypeId).isMaster(),
+      'never the master: the platform refuses it once a user has another record type'
+    );
   }
 
   @IsTest

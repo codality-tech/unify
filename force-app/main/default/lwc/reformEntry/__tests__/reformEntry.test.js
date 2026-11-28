@@ -2,7 +2,7 @@ import { createElement } from 'lwc';
 import ReformEntry from 'c/reformEntry';
 import computeForm from '@salesforce/apex/ReformApi.form';
 import listPage from '@salesforce/apex/ReformApi.table';
-import { getObjectInfo, getPicklistValuesByRecordType } from 'lightning/uiObjectInfoApi';
+import { getPicklistValuesByRecordType } from 'lightning/uiObjectInfoApi';
 
 jest.mock('@salesforce/apex/ReformApi.form', () => ({ default: jest.fn() }), { virtual: true });
 // The table a lookup's record is chosen from is Reform's own list.
@@ -479,14 +479,25 @@ describe('c-reform-entry', () => {
         ]);
     });
 
-    it('offers the values of the default record type the UI API reports when neither the record nor the blueprint names one', async () => {
-        await mount();
+    it("offers the server's values when the server names no record type", async () => {
+        const element = await mount();
 
-        expect(getObjectInfo.getLastConfig()).toEqual({ objectApiName: 'Opportunity' });
-        getObjectInfo.emit({ apiName: 'Opportunity', defaultRecordTypeId: '012000000000000AAA' });
+        expect(inputFor(element, 'StageName').options).toEqual([{ label: 'Prospecting', value: 'Prospecting' }]);
+    });
+
+    it("drops the last record type's values when the next record names none", async () => {
+        computeForm.mockResolvedValue(view({ recordId: DEAL_ID, recordTypeId: '012000000000005AAA' }));
+        const element = await mount();
+        getPicklistValuesByRecordType.emit({
+            picklistFieldValues: { StageName: { values: [{ label: 'Qualify', value: 'Qualify', attributes: null, validFor: [] }] } }
+        });
         await flush();
 
-        expect(getPicklistValuesByRecordType.getLastConfig()).toEqual({ objectApiName: 'Opportunity', recordTypeId: '012000000000000AAA' });
+        computeForm.mockResolvedValue(view({ recordId: '006000000000002AAA' }));
+        element.recordId = '006000000000002AAA';
+        await flush();
+
+        expect(inputFor(element, 'StageName').options).toEqual([{ label: 'Prospecting', value: 'Prospecting' }]);
     });
 
     it('follows the record type the user chooses', async () => {

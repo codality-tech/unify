@@ -145,7 +145,7 @@ Each entry becomes one record. A stored record holds these keys and no others:
 | `name` | `Api_Name__c` | Required and unique, in any case. Components name the blueprint by it. |
 | `sobjectName` | `Sobject_Name__c` | Required, even on a record that only holds a structure. |
 | `label`, `pluralLabel` | `Label__c`, `Label_Plural__c` | The object's own labels when left out. |
-| `recordTypeDeveloperName` | `Record_Type_Developer_Name__c` | The table lists that record type only, and a new record's form offers that record type's picklist values. |
+| `recordTypeDeveloperName` | `Record_Type_Developer_Name__c` | The table lists that record type only, and a new record's form is saved under it and offers its picklist values. |
 | `namingField` | `Naming_Field__c` | The title field, for an object whose name field is not `Name`. |
 | `iconName` | `Icon_Name__c` | An SLDS icon, `standard:account`. |
 | `elements` | `Elements__c` | A JSON list, at most 20,000 characters. |
@@ -304,6 +304,10 @@ and the dry-run the ones marked *(dry-run)*.
 9. **A child's lookup must hold the parent's own Id.** A Person Account's contact rows hold its
    contact's Id, not the account's, so they are not an edge down from the account.
 10. **`updateable: false` hides the field on an existing record.** It does not draw it read-only.
+11. **A new record's record type can be the platform's choice.** With no `recordTypeDeveloperName`
+    and no `RecordTypeId` on the form, a user whose default is the master and who has several other
+    record types (from permission sets) gets every active picklist value, and the platform picks the
+    record type. Name one in the blueprint where the record type matters.
 
 ## Before finishing
 

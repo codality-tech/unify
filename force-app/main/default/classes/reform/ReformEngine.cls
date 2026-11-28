@@ -320,8 +320,14 @@ public with sharing class ReformEngine {
     if (!missing.isEmpty()) {
       throw new ReformException('Required: ' + String.join(missing, ', '));
     }
-    if (!editing && plan.recordTypeId != null) {
-      outgoing.put('RecordTypeId', plan.recordTypeId);
+    // A new record is saved under the record type whose picklist values its form offered, unless the
+    // user chose one on the form. The blueprint's record type wins over both, as its table lists only that.
+    if (!editing) {
+      Id chosen = (Id) outgoing.getPopulatedFieldsAsMap().get('RecordTypeId');
+      Id stamped = plan.recordTypeId ?? chosen ?? recordTypeOf(working);
+      if (stamped != null) {
+        outgoing.put('RecordTypeId', stamped);
+      }
     }
     Unify.s.work().withSharing(true).track(outgoing).apply();
     return outgoing.Id;
@@ -395,12 +401,34 @@ public with sharing class ReformEngine {
     return model.describe().fields.getMap().get('RecordTypeId');
   }
 
-  // The record type whose picklist values the form should offer: the record's own (as stored, or as
-  // the user just set it), else the blueprint's. Null leaves it to the component, which asks the UI
-  // API for the user's default.
+  // The record type whose picklist values the form offers: the record's own (as stored, or as the
+  // user just set it), else the blueprint's, else for a new record the one its save will stamp. Null
+  // offers every active value.
   private Id recordTypeOf(SObject working) {
-    Object own = recordTypeField() == null ? null : working.getPopulatedFieldsAsMap().get('RecordTypeId');
-    return own == null ? plan.recordTypeId : (Id) own;
+    if (recordTypeField() == null) {
+      return null;
+    }
+    Id own = (Id) working.getPopulatedFieldsAsMap().get('RecordTypeId');
+    return own ?? plan.recordTypeId ?? (working.Id == null ? usualRecordType() : null);
+  }
+
+  // The record type a new record gets when nobody names one. That is the user's default, except when
+  // the default is the master and the user has another record type (from a permission set): describe
+  // still reports the master, but the platform refuses it and saves under the other one. With one
+  // other, Reform names it, so the form offers its values and the save stamps it. With several it
+  // cannot tell which the platform would pick, and names none.
+  private Id usualRecordType() {
+    List<Id> others = new List<Id>();
+    for (Schema.RecordTypeInfo info : model.describe().getRecordTypeInfos()) {
+      if (info.isMaster() || !info.isActive() || !info.isAvailable()) {
+        continue;
+      }
+      if (info.isDefaultRecordTypeMapping()) {
+        return info.getRecordTypeId();
+      }
+      others.add(info.getRecordTypeId());
+    }
+    return others.size() == 1 ? others[0] : null;
   }
 
   // A picklist's active values. They are the object's, not a record type's: Apex cannot see the

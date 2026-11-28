@@ -1,6 +1,6 @@
 import { LightningElement, api, wire } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
-import { getObjectInfo, getPicklistValuesByRecordType } from 'lightning/uiObjectInfoApi';
+import { getPicklistValuesByRecordType } from 'lightning/uiObjectInfoApi';
 import computeForm from '@salesforce/apex/ReformApi.form';
 
 // How long to wait after a change before asking the server again, so typing is not a request per key.
@@ -46,10 +46,10 @@ const INPUT_SELECTOR = 'lightning-input, lightning-textarea, lightning-combobox,
  * and the host hands it back with usePickedRecord().
  *
  * A picklist offers the values of the record's record type: the one the user just chose, else the
- * record's own or the blueprint's (the server says which), else the default the UI API reports for
- * the user (their profile's; a new record can still be saved under another, see the README). They come from
- * the UI API; where it cannot answer (an object it does not support), the server's list of every
- * active value is offered instead. A value the record already holds stays on offer.
+ * one the server names (the record's own, the blueprint's, or for a new record the one its save
+ * will stamp). They come from the UI API. Where the server names none, or the UI API cannot answer
+ * (an object it does not support), the server's list of every active value is offered instead. A
+ * value the record already holds stays on offer.
  */
 export default class ReformEntry extends LightningElement {
     /** The blueprint: a definition, { name } of a stored one, or both. */
@@ -81,14 +81,7 @@ export default class ReformEntry extends LightningElement {
     // The object and record type whose picklist values the form offers, and what the UI API says.
     picklistObject;
     picklistRecordType;
-    defaultRecordType;
     typeValues;
-
-    @wire(getObjectInfo, { objectApiName: '$picklistObject' })
-    wiredObjectInfo({ data }) {
-        this.defaultRecordType = data ? data.defaultRecordTypeId : undefined;
-        this.aimPicklists();
-    }
 
     @wire(getPicklistValuesByRecordType, { objectApiName: '$picklistObject', recordTypeId: '$picklistRecordType' })
     wiredTypeValues({ data }) {
@@ -208,9 +201,14 @@ export default class ReformEntry extends LightningElement {
         if (!this.view) {
             return;
         }
-        this.picklistObject = this.view.objectName;
         const chosen = this.changes.RecordTypeId;
-        this.picklistRecordType = (typeof chosen === 'string' && chosen) || this.view.recordTypeId || this.defaultRecordType;
+        const recordType = (typeof chosen === 'string' && chosen) || this.view.recordTypeId || undefined;
+        if (recordType !== this.picklistRecordType || this.view.objectName !== this.picklistObject) {
+            // The last record type's values no longer apply; with none named, the wire stays quiet.
+            this.typeValues = undefined;
+        }
+        this.picklistObject = this.view.objectName;
+        this.picklistRecordType = recordType;
     }
 
     handleChange(event) {
