@@ -429,7 +429,10 @@ Every field the person can read and may fill in on a new record, except:
 
 - fields the step leaves out;
 - fields that must be unique;
-- the owner: a copy belongs to whoever made it.
+- the owner: a copy belongs to whoever made it;
+- a record type the person may not use. The copy then gets the record type a new record of theirs would get. A master record's copy always does, because the platform refuses the master to a user who has another record type.
+
+Only the logic of that choice is tested here: the scratch org has no record types. With a record type the copier lacked, the copy used to fail on save ("Record Type ID: this ID value isn't valid for the user").
 
 A lookup that is not the step's own still points where the original's did. A copied contact role points at the copy of its opportunity, and at the same contact as before.
 

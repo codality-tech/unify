@@ -2,9 +2,10 @@
  * Copies records together with the records beneath them, as a Clone_Step__mdt plan describes.
  *
  * The copy is made as the person asking for it. It holds the records they can see and the fields
- * they can read and may fill in, and it belongs to them. An object they cannot read contributes
- * nothing; one they can read but may not create stops the copy, with a message, before anything
- * is saved.
+ * they can read and may fill in, and it belongs to them. It keeps its original's record type when
+ * they may use that one, and otherwise gets the one a new record of theirs would. An object they
+ * cannot read contributes nothing; one they can read but may not create stops the copy, with a
+ * message, before anything is saved.
  *
  * A copy is a duplicate by design, so duplicate rules that only warn are passed over. One that
  * blocks still blocks.

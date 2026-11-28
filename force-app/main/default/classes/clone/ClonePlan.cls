@@ -71,6 +71,8 @@ public class ClonePlan {
     public Set<SObjectField> leftOut { get; private set; }
     public Map<SObjectField, Object> values { get; private set; }
     private Set<SObjectField> copied;
+    private SObjectField recordType;
+    private Set<Id> usable;
 
     private Node(CloneStep step, Node above) {
       this.step = step;
@@ -209,17 +211,54 @@ public class ClonePlan {
           Boolean wanted = shape.isAccessible() && shape.isCreateable() && !shape.isUnique() && shape.getName() != 'OwnerId';
           if (wanted && !leftOut.contains(field)) {
             copied.add(field);
+            if (shape.getName() == 'RecordTypeId') {
+              recordType = field;
+            }
           }
         }
       }
       return copied;
     }
 
-    /** A new record like the original, not yet saved and not yet tied to a parent. */
+    // Whether a copy keeps its original's record type: only one the person copying may use. A master
+    // record holds none, or the master's, and the copy takes the one a new record of theirs would get.
+    @TestVisible
+    private Boolean keepsRecordType(Id recordTypeId, Set<Id> usable) {
+      return recordTypeId != null && usable.contains(recordTypeId);
+    }
+
+    /**
+     * The record types a copy may keep: those the person running the copy may give a new record. The
+     * master is never one. When they have another record type, from a permission set, describe still
+     * offers the master, but the platform refuses it on insert.
+     */
+    public Set<Id> usableRecordTypes() {
+      if (usable == null) {
+        usable = new Set<Id>();
+        for (Schema.RecordTypeInfo info : model.describe().getRecordTypeInfos()) {
+          if (!info.isMaster() && info.isActive() && info.isAvailable()) {
+            usable.add(info.getRecordTypeId());
+          }
+        }
+      }
+      return usable;
+    }
+
+    /**
+     * A new record like the original, not yet saved and not yet tied to a parent. It holds the copied
+     * fields the original holds, except a record type the person copying may not use: that is left off,
+     * and the copy gets the record type a new record of theirs would get.
+     */
     public SObject copyOf(SObject original) {
-      SObject copy = original.clone(false, true, false, false);
-      if (lookup != null) {
-        copy.put(lookup, null);
+      SObject copy = model.token().newSObject();
+      for (SObjectField field : copiedFields()) {
+        Boolean kept = field != lookup && original.isSet(field);
+        if (kept && field == recordType) {
+          kept = keepsRecordType((Id) original.get(field), usableRecordTypes());
+        }
+        if (kept) {
+          copy.put(field, original.get(field));
+        }
       }
       for (SObjectField field : values.keySet()) {
         copy.put(field, values.get(field));

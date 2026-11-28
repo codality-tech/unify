@@ -152,4 +152,24 @@ private class ClonePlanTest {
     Assert.isNull(personCopy.AccountId, 'the tie to the parent is left for the unit of work, which knows the parent\'s copy');
     Assert.areEqual('Ada', personCopy.LastName, 'a contact\'s name is not one field that can be written, so it takes no suffix');
   }
+
+  // The org may have no record types, so the choice is tested over made-up ones, and the master
+  // (which every object has) is checked against what describe reports.
+  @IsTest
+  static void aCopyKeepsItsRecordTypeOnlyWhenTheCopierMayUseIt() {
+    ClonePlan.Node root = ClonePlan.compile('Firm', new List<CloneStep>{ firm() }).root;
+    Id theirs = inj.IdUtil.generateId(Schema.SObjectType.RecordType.getSObjectType());
+    Id another = inj.IdUtil.generateId(Schema.SObjectType.RecordType.getSObjectType());
+
+    Assert.isTrue(root.keepsRecordType(theirs, new Set<Id>{ theirs }));
+    Assert.isFalse(root.keepsRecordType(another, new Set<Id>{ theirs }), 'one the copier may not use is left for the platform to choose');
+    Assert.isFalse(root.keepsRecordType(null, new Set<Id>{ theirs }), 'a master record names none, and the copy takes the copier\'s');
+    for (Schema.RecordTypeInfo info : Account.SObjectType.getDescribe().getRecordTypeInfos()) {
+      if (info.isMaster()) {
+        Assert.isFalse(root.usableRecordTypes().contains(info.getRecordTypeId()), 'the master is never kept: the platform may refuse it');
+      } else if (info.isActive() && info.isAvailable()) {
+        Assert.isTrue(root.usableRecordTypes().contains(info.getRecordTypeId()));
+      }
+    }
+  }
 }
