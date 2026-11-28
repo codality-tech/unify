@@ -30,8 +30,10 @@ private class RollupsTest {
     return [SELECT Child_Count__c, Kinds__c, Open_Amount__c FROM Rollup_Sample_Parent__c WHERE Id = :parentId];
   }
 
-  private class Idle implements Queueable {
-    public void execute(QueueableContext context) {
+  // System is named because an org may hold another Queueable in the package's namespace: the older
+  // Injectify package in unif has one, and the bare name would mean it there.
+  private class Idle implements System.Queueable {
+    public void execute(System.QueueableContext context) {
     }
   }
 
