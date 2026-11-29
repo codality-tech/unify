@@ -6,10 +6,12 @@
  *   "account": { "blueprint": "accounts", "actions": [
  *     { "label": "Submit", "type": "apex", "name": "SubmitAccounts", "recordInput": "recordId",
  *       "inputs": { "reason": "From Explore" }, "confirm": "Send this account to the custodian?" },
- *     { "label": "Copy", "type": "apex", "name": "CloneAction", "namespace": "unif",
+ *     { "label": "Copy", "type": "apex", "name": "CloneAction",
  *       "inputs": { "plan": "Firm" }, "openOutput": "copyId" } ] }
  *
  * - `type` is apex or flow, `name` the class or flow's API name, and `namespace` its package's.
+ *   Installed, this code finds only Unify's own action, by its bare name: under `unif` it is not
+ *   found, and neither is an org's own Apex action or flow (README, Actions on a record).
  * - `recordInput` is the input that takes the record's Id (recordId when left out), and `inputs`
  *   are fixed values for the others.
  * - `openOutput` names an output that holds a record's Id, which the navigator then moves to (the

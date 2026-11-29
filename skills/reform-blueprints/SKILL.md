@@ -45,7 +45,7 @@ the org, so ask before running it.
 | 0.3.0-4 | `reformNavigator` and `Structure__c`; `open` on a column; `lookupTo` |
 | 0.3.0-6 | `pick` on a lookup; a fixed value on a field no record can be given |
 | 0.3.0-7 | the search box on every table |
-| 0.3.0-12 | `actions` on a node; the access lens; `reformScaffold`; picklists narrowed to the record type |
+| 0.3.0-12 | `actions` on a node (installed, only Unify's own `CloneAction`); the access lens; `reformScaffold`; picklists narrowed to the record type |
 
 Versions after 0.2.0 are betas, which install only in scratch orgs and sandboxes. Tell the user
 when what they want needs a version they do not have.
@@ -265,6 +265,14 @@ invocable Apex method or a flow for that record:
 - `openOutput` names an output that holds a record's Id to go to afterwards.
 
 They run only from a **stored** structure, as the person.
+
+**Installed, only Unify's own action runs** (checked with 0.3.0-12). Write it with no `namespace`:
+`{ "label": "Copy", "type": "apex", "name": "CloneAction", "inputs": { "plan": "..." }, "openOutput": "copyId" }`.
+With `"namespace": "unif"`, or as `unif__CloneAction`, it is "not found". So was an action of the
+org's own in every form tried: an Apex `@InvocableMethod` (in a `global` class, bare or with
+`"namespace": "c"`) and a flow.
+Tell the user before writing one into a structure for an org that installs Unify. In a scratch org
+where Unify is source, `CloneAction` by its bare name runs (`ReformActionsTest`).
 
 The same structure can be written nested: a blueprint with `related` (children) and `lookups`
 (parents), each `{ "field": ..., "blueprint": ... }` plus any edge key. Prefer nodes and edges: they

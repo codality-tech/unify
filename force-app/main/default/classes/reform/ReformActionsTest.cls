@@ -4,21 +4,10 @@
  */
 @IsTest
 private class ReformActionsTest {
-  // A subscriber names the package's namespace on its action. The org that owns the namespace (a
-  // package build) does not find its own action under it, so there the action goes by its bare name.
-  private static final String NAMESPACE = namespaceToWrite();
-
-  private static String namespaceToWrite() {
-    String className = ReformActionsTest.class.getName();
-    String own = className.contains('.') ? className.substringBefore('.') : null;
-    return own == null || own == [SELECT NamespacePrefix FROM Organization].NamespacePrefix ? null : own;
-  }
-
+  // The package's code finds its own action by the bare name, in a package build and as installed;
+  // under the namespace it is not found. So the action is written as a structure must write it.
   private static void store(List<Object> actions) {
     Map<String, Object> copy = new Map<String, Object>{ 'label' => 'Copy', 'type' => 'apex', 'name' => 'CloneAction', 'inputs' => new Map<String, Object>{ 'plan' => 'Firm' }, 'openOutput' => 'copyId' };
-    if (NAMESPACE != null) {
-      copy.put('namespace', NAMESPACE);
-    }
     List<Object> all = new List<Object>{ copy };
     all.addAll(actions);
     String written = JSON.serialize(
