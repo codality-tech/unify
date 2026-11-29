@@ -4,8 +4,15 @@
  */
 @IsTest
 private class ReformActionsTest {
-  // The package's namespace in a build, none in a scratch org: an action names its class's.
-  private static final String NAMESPACE = ReformActionsTest.class.getName().contains('.') ? ReformActionsTest.class.getName().substringBefore('.') : null;
+  // A subscriber names the package's namespace on its action. The org that owns the namespace (a
+  // package build) does not find its own action under it, so there the action goes by its bare name.
+  private static final String NAMESPACE = namespaceToWrite();
+
+  private static String namespaceToWrite() {
+    String className = ReformActionsTest.class.getName();
+    String own = className.contains('.') ? className.substringBefore('.') : null;
+    return own == null || own == [SELECT NamespacePrefix FROM Organization].NamespacePrefix ? null : own;
+  }
 
   private static void store(List<Object> actions) {
     Map<String, Object> copy = new Map<String, Object>{ 'label' => 'Copy', 'type' => 'apex', 'name' => 'CloneAction', 'inputs' => new Map<String, Object>{ 'plan' => 'Firm' }, 'openOutput' => 'copyId' };

@@ -45,7 +45,7 @@ the org, so ask before running it.
 | 0.3.0-4 | `reformNavigator` and `Structure__c`; `open` on a column; `lookupTo` |
 | 0.3.0-6 | `pick` on a lookup; a fixed value on a field no record can be given |
 | 0.3.0-7 | the search box on every table |
-| not in a package yet | `actions` on a node; the access lens; `reformScaffold`; picklists narrowed to the record type |
+| 0.3.0-12 | `actions` on a node; the access lens; `reformScaffold`; picklists narrowed to the record type |
 
 Versions after 0.2.0 are betas, which install only in scratch orgs and sandboxes. Tell the user
 when what they want needs a version they do not have.
@@ -252,7 +252,7 @@ They reach through lookups (`Account.Owner.IsActive = true`), and text is in sin
 node** and its own edge with a `filter`. If two edges join the same two nodes on the same field, the
 child shows the same parent twice above it. Where you must, mark all but one `"only": "down"`.
 
-**Actions** (source only, not in a package version yet) are buttons on a node's record. Each runs an
+**Actions** (from 0.3.0-12) are buttons on a node's record. Each runs an
 invocable Apex method or a flow for that record:
 
 ```json
