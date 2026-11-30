@@ -61,7 +61,8 @@ private class ReformActionsTest {
   }
 
   // Salesforce does not find an org's own Apex action from a package's code, so installed it is
-  // refused with what to do instead. Where Unify is source, the org's own is Unify's, and it runs.
+  // refused with what to do instead: a flow, or the namespace when the action is Unify's own.
+  // Where Unify is source, the org's own is Unify's, and it runs.
   @IsTest
   static void anOrgsOwnApexIsRefusedWhereUnifyIsInstalled() {
     store(new List<Object>{ new Map<String, Object>{ 'label' => 'Submit', 'type' => 'apex', 'name' => 'NoSuchActionAnywhere' } });
@@ -69,7 +70,10 @@ private class ReformActionsTest {
     insert acme;
 
     if (String.isNotBlank(NAMESPACE)) {
-      Assert.areEqual('The action Submit names this org\'s own Apex, which installed Unify cannot run: call it from a flow and name the flow', refusal('account', 'Submit', acme.Id));
+      Assert.areEqual(
+        'The action Submit has no namespace, so it names this org\'s own Apex, which installed Unify cannot run: call it from a flow and name the flow, or for Unify\'s own action add "namespace": "' + NAMESPACE + '"',
+        refusal('account', 'Submit', acme.Id)
+      );
     } else {
       Assert.isFalse(ReformApi.runAction('explore', 'account', 'Submit', acme.Id).succeeded);
     }

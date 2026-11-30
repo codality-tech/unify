@@ -53,7 +53,9 @@ public with sharing class ReformActions {
     String name = String.valueOf(action.get('name'));
     String namespace = String.isBlank((String) action.get('namespace')) ? '' : (String) action.get('namespace');
     if (type == 'apex' && namespace == '' && OWN_NAMESPACE != '') {
-      throw new ReformEngine.ReformException('The action ' + label + ' names this org\'s own Apex, which installed Unify cannot run: call it from a flow and name the flow');
+      throw new ReformEngine.ReformException(
+        'The action ' + label + ' has no namespace, so it names this org\'s own Apex, which installed Unify cannot run: call it from a flow and name the flow, or for Unify\'s own action add "namespace": "' + OWN_NAMESPACE + '"'
+      );
     }
     // Code finds an action of its own namespace by the bare name only (under the namespace it is
     // not found), another package's by its namespace, and the org's own by an empty one.

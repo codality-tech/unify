@@ -193,6 +193,8 @@ An action runs only from a **stored** structure. The page sends the structure's 
 - The org's own Apex action is refused before it runs, with a message saying to call it from a flow. A probe build tried it with no namespace, an empty one and `c`, and the package's code found it in none of them, though the org's own Apex finds it.
 - An action in another package is untried.
 
+Installed, an `apex` action with no `namespace` always means the org's own, so `CloneAction` written that way is refused too. From the build after 0.3.0-14 the message gives both ways out: add `"namespace": "unif"` for Unify's own action, or call the org's Apex from a flow. In 0.3.0-14 it names only the flow.
+
 Where Unify is source, with no namespace, the org's own Apex is Unify's, and it runs. `ReformActionsTest` checks both cases.
 
 ### The access lens

@@ -275,7 +275,9 @@ An org's own autolaunched flow runs with no `namespace`. An org's own Apex `@Inv
 refused: Salesforce does not find it from a package's code. Put it in an autolaunched flow (an
 Action element) and name the flow; that was run. Tell the user when an action they want is Apex.
 Another package's action is untried. In a scratch org where Unify is source, the org's own Apex is
-Unify's, so `CloneAction` with no namespace runs there (`ReformActionsTest`).
+Unify's, so `CloneAction` with no namespace runs there (`ReformActionsTest`). Installed it does not:
+with no namespace it is taken for the org's own Apex and refused, so always write `"namespace": "unif"`
+in a structure meant for an org where Unify is installed.
 
 The same structure can be written nested: a blueprint with `related` (children) and `lookups`
 (parents), each `{ "field": ..., "blueprint": ... }` plus any edge key. Prefer nodes and edges: they
