@@ -46,9 +46,9 @@ the org, so ask before running it.
 | 0.3.0-6 | `pick` on a lookup; a fixed value on a field no record can be given |
 | 0.3.0-7 | the search box on every table |
 | 0.3.0-14 | `actions` on a node (installed: Unify's own `CloneAction` and the org's own flows, not its Apex); the access lens; `reformScaffold`; picklists narrowed to the record type |
-| 0.3.0-17 | an access lens that is right where the platform's `MaxAccessLevel` is not (before it, the lens can say Full for a Financial Services Cloud branch unit the user cannot read); the navigator's lists reload after a save in one of them, and a button draws the place afresh |
+| 0.3.0-17 (promoted, release 0.3.0) | an access lens that is right where the platform's `MaxAccessLevel` is not (before it, the lens can say Full for a Financial Services Cloud branch unit the user cannot read); the navigator's lists reload after a save in one of them, and a button draws the place afresh |
 
-Versions after 0.2.0 are betas, which install only in scratch orgs and sandboxes. Tell the user
+0.3.0-17 is the released 0.3.0 and installs anywhere. The builds before it, 0.3.0-1 to 0.3.0-16, were betas, which install only in scratch orgs and sandboxes. Tell the user
 when what they want needs a version they do not have.
 
 ## The method
