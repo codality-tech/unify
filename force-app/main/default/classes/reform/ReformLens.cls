@@ -74,11 +74,11 @@ public with sharing class ReformLens {
       // RecordId, MaxAccessLevel and its Has*Access fields.
       // code-analyzer-suppress(pmd:InjectifyInlineQuery)
       for (UserRecordAccess answer : [
-        SELECT RecordId, MaxAccessLevel
+        SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess
         FROM UserRecordAccess
         WHERE UserId = :userId AND RecordId IN :recordIds
       ]) {
-        levels.put(answer.RecordId, answer.MaxAccessLevel);
+        levels.put(answer.RecordId, levelOf(answer));
       }
       // code-analyzer-unsuppress(pmd:InjectifyInlineQuery)
     } catch (QueryException unanswerable) {
@@ -86,6 +86,29 @@ public with sharing class ReformLens {
       return new Map<Id, String>();
     }
     return levels;
+  }
+
+  /**
+   * The highest level the platform's answers reach without a gap: Read, then Edit, Delete, Transfer
+   * and All, each only on top of the one before. Not MaxAccessLevel, and not HasAllAccess by itself:
+   * for a branch unit (Financial Services Cloud, seen at API 68) the platform answers All to both for
+   * a record the user cannot read, while HasReadAccess and HasEditAccess are right.
+   */
+  @TestVisible
+  private static String levelOf(UserRecordAccess answer) {
+    if (answer.HasReadAccess != true) {
+      return 'None';
+    }
+    if (answer.HasEditAccess != true) {
+      return 'Read';
+    }
+    if (answer.HasDeleteAccess != true) {
+      return 'Edit';
+    }
+    if (answer.HasTransferAccess != true) {
+      return 'Delete';
+    }
+    return answer.HasAllAccess == true ? 'All' : 'Transfer';
   }
 
   // Records of one kind together, at most MOST_A_QUERY at a time, so one kind the platform will not

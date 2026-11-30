@@ -75,6 +75,40 @@ private class ReformLensTest {
     Assert.areEqual('Edit', levels.get(edited));
   }
 
+  /**
+   * For some objects the platform answers All, in MaxAccessLevel and in HasAllAccess, for a record the
+   * user cannot read (a branch unit in Financial Services Cloud, seen at API 68). No object here does
+   * that, so the answers are made up: the level is the highest one reached without a gap.
+   */
+  @IsTest
+  static void theLevelIsWhatTheAnswersReachWithoutAGap() {
+    Assert.areEqual('None', ReformLens.levelOf(answer(false, false, false, false, true, 'All')), 'All by itself, for a record that cannot be read');
+    Assert.areEqual('Read', ReformLens.levelOf(answer(true, false, false, false, true, 'All')), 'read, and All by itself');
+    Assert.areEqual('Edit', ReformLens.levelOf(answer(true, true, false, false, false, 'Edit')));
+    Assert.areEqual('Delete', ReformLens.levelOf(answer(true, true, true, false, false, 'Delete')));
+    Assert.areEqual('Transfer', ReformLens.levelOf(answer(true, true, true, true, false, 'Transfer')));
+    Assert.areEqual('All', ReformLens.levelOf(answer(true, true, true, true, true, 'All')));
+    Assert.areEqual('None', ReformLens.levelOf(answer(false, false, false, false, false, 'None')));
+  }
+
+  // An answer as the platform gives one. Its fields cannot be set, so it is read from JSON.
+  private static UserRecordAccess answer(Boolean canRead, Boolean canEdit, Boolean canDelete, Boolean canTransfer, Boolean hasAll, String maxLevel) {
+    return (UserRecordAccess) JSON.deserialize(
+      JSON.serialize(
+        new Map<String, Object>{
+          'attributes' => new Map<String, Object>{ 'type' => 'UserRecordAccess' },
+          'HasReadAccess' => canRead,
+          'HasEditAccess' => canEdit,
+          'HasDeleteAccess' => canDelete,
+          'HasTransferAccess' => canTransfer,
+          'HasAllAccess' => hasAll,
+          'MaxAccessLevel' => maxLevel
+        }
+      ),
+      UserRecordAccess.class
+    );
+  }
+
   @IsTest
   static void aRecordTheAskerCannotReadIsNotAnswered() {
     User architect = user('Architect', true);
