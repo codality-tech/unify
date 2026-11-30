@@ -4,10 +4,13 @@
  */
 @IsTest
 private class ReformActionsTest {
-  // The package's code finds its own action by the bare name, in a package build and as installed;
-  // under the namespace it is not found. So the action is written as a structure must write it.
+  // Unify's namespace as the org sees it, read from describe rather than the way the code reads it:
+  // unif in a package build, blank where Unify is source.
+  private static final String NAMESPACE = Reform_Blueprint__c.SObjectType.getDescribe().getName().removeEnd('Reform_Blueprint__c').removeEnd('__');
+
+  // Unify's own action is written as an org writes it, with Unify's namespace.
   private static void store(List<Object> actions) {
-    Map<String, Object> copy = new Map<String, Object>{ 'label' => 'Copy', 'type' => 'apex', 'name' => 'CloneAction', 'inputs' => new Map<String, Object>{ 'plan' => 'Firm' }, 'openOutput' => 'copyId' };
+    Map<String, Object> copy = new Map<String, Object>{ 'label' => 'Copy', 'type' => 'apex', 'namespace' => NAMESPACE, 'name' => 'CloneAction', 'inputs' => new Map<String, Object>{ 'plan' => 'Firm' }, 'openOutput' => 'copyId' };
     List<Object> all = new List<Object>{ copy };
     all.addAll(actions);
     String written = JSON.serialize(
@@ -41,7 +44,7 @@ private class ReformActionsTest {
 
   @IsTest
   static void theActionsOwnFailureIsReportedNotThrown() {
-    store(new List<Object>{ new Map<String, Object>{ 'label' => 'Broken', 'type' => 'apex', 'name' => 'NoSuchActionAnywhere' } });
+    store(new List<Object>{ new Map<String, Object>{ 'label' => 'Broken', 'type' => 'apex', 'namespace' => NAMESPACE, 'name' => 'NoSuchActionAnywhere' } });
     Account acme = new Account(Name = 'Acme');
     insert acme;
 
@@ -50,6 +53,39 @@ private class ReformActionsTest {
     Assert.isFalse(outcome.succeeded);
     Assert.isTrue(outcome.message.startsWith('Broken failed: '), outcome.message);
     Assert.isNull(outcome.openId);
+  }
+
+  @IsTest
+  static void theCodeKnowsItsOwnNamespace() {
+    Assert.areEqual(NAMESPACE, ReformActions.OWN_NAMESPACE);
+  }
+
+  // Salesforce does not find an org's own Apex action from a package's code, so installed it is
+  // refused with what to do instead. Where Unify is source, the org's own is Unify's, and it runs.
+  @IsTest
+  static void anOrgsOwnApexIsRefusedWhereUnifyIsInstalled() {
+    store(new List<Object>{ new Map<String, Object>{ 'label' => 'Submit', 'type' => 'apex', 'name' => 'NoSuchActionAnywhere' } });
+    Account acme = new Account(Name = 'Acme');
+    insert acme;
+
+    if (String.isNotBlank(NAMESPACE)) {
+      Assert.areEqual('The action Submit names this org\'s own Apex, which installed Unify cannot run: call it from a flow and name the flow', refusal('account', 'Submit', acme.Id));
+    } else {
+      Assert.isFalse(ReformApi.runAction('explore', 'account', 'Submit', acme.Id).succeeded);
+    }
+  }
+
+  // An org's own flow is looked for, not refused; here there is none, so it fails as an action does.
+  @IsTest
+  static void anOrgsOwnFlowIsLookedFor() {
+    store(new List<Object>{ new Map<String, Object>{ 'label' => 'Check', 'type' => 'flow', 'name' => 'No_Such_Flow_Anywhere' } });
+    Account acme = new Account(Name = 'Acme');
+    insert acme;
+
+    ReformActions.Outcome outcome = ReformApi.runAction('explore', 'account', 'Check', acme.Id);
+
+    Assert.isFalse(outcome.succeeded);
+    Assert.isTrue(outcome.message.startsWith('Check failed: '), outcome.message);
   }
 
   @IsTest

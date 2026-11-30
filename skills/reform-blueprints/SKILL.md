@@ -45,7 +45,7 @@ the org, so ask before running it.
 | 0.3.0-4 | `reformNavigator` and `Structure__c`; `open` on a column; `lookupTo` |
 | 0.3.0-6 | `pick` on a lookup; a fixed value on a field no record can be given |
 | 0.3.0-7 | the search box on every table |
-| 0.3.0-12 | `actions` on a node (installed, only Unify's own `CloneAction`); the access lens; `reformScaffold`; picklists narrowed to the record type |
+| 0.3.0-14 | `actions` on a node (installed: Unify's own `CloneAction` and the org's own flows, not its Apex); the access lens; `reformScaffold`; picklists narrowed to the record type |
 
 Versions after 0.2.0 are betas, which install only in scratch orgs and sandboxes. Tell the user
 when what they want needs a version they do not have.
@@ -252,27 +252,30 @@ They reach through lookups (`Account.Owner.IsActive = true`), and text is in sin
 node** and its own edge with a `filter`. If two edges join the same two nodes on the same field, the
 child shows the same parent twice above it. Where you must, mark all but one `"only": "down"`.
 
-**Actions** (from 0.3.0-12) are buttons on a node's record. Each runs an
+**Actions** (from 0.3.0-14) are buttons on a node's record. Each runs an
 invocable Apex method or a flow for that record:
 
 ```json
 "actions": [{ "label": "Close as lost", "type": "flow", "name": "Close_Lost", "confirm": "Close this deal as lost?" }]
 ```
 
-- `recordInput` names the input that takes the record's Id; it is `recordId` when left out.
+- `recordInput` names the input that takes the record's Id; it is `recordId` when left out. The Id
+  goes as text, so a flow's `recordId` variable is Text.
 - `inputs` are fixed values for the other inputs.
-- `namespace` is the action's package, if it has one.
+- `namespace` is the action's package as the org sees it: `unif` for Unify's own `CloneAction`,
+  none for the org's own.
 - `openOutput` names an output that holds a record's Id to go to afterwards.
 
 They run only from a **stored** structure, as the person.
 
-**Installed, only Unify's own action runs** (checked with 0.3.0-12). Write it with no `namespace`:
-`{ "label": "Copy", "type": "apex", "name": "CloneAction", "inputs": { "plan": "..." }, "openOutput": "copyId" }`.
-With `"namespace": "unif"`, or as `unif__CloneAction`, it is "not found". So was an action of the
-org's own in every form tried: an Apex `@InvocableMethod` (in a `global` class, bare or with
-`"namespace": "c"`) and a flow.
-Tell the user before writing one into a structure for an org that installs Unify. In a scratch org
-where Unify is source, `CloneAction` by its bare name runs (`ReformActionsTest`).
+**Installed, Unify runs its own action and the org's flows, not the org's Apex** (checked with
+0.3.0-14). Write Unify's own as
+`{ "label": "Copy", "type": "apex", "namespace": "unif", "name": "CloneAction", "inputs": { "plan": "..." }, "openOutput": "copyId" }`.
+An org's own autolaunched flow runs with no `namespace`. An org's own Apex `@InvocableMethod` is
+refused: Salesforce does not find it from a package's code. Put it in an autolaunched flow (an
+Action element) and name the flow; that was run. Tell the user when an action they want is Apex.
+Another package's action is untried. In a scratch org where Unify is source, the org's own Apex is
+Unify's, so `CloneAction` with no namespace runs there (`ReformActionsTest`).
 
 The same structure can be written nested: a blueprint with `related` (children) and `lookups`
 (parents), each `{ "field": ..., "blueprint": ... }` plus any edge key. Prefer nodes and edges: they

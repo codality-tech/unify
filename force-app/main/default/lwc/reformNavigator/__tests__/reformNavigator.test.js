@@ -354,7 +354,7 @@ describe('c-reform-navigator', () => {
                 unit: {
                     ...STRUCTURE.nodes.unit,
                     actions: [
-                        { label: 'Copy', type: 'apex', name: 'CloneAction', confirm: 'Copy this unit?' },
+                        { label: 'Copy', type: 'apex', namespace: 'unif', name: 'CloneAction', confirm: 'Copy this unit?' },
                         { label: 'Submit', type: 'flow', name: 'Submit_Unit' }
                     ]
                 }

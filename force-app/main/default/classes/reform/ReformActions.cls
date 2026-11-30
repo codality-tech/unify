@@ -4,16 +4,19 @@
  * stored structure:
  *
  *   "account": { "blueprint": "accounts", "actions": [
- *     { "label": "Submit", "type": "apex", "name": "SubmitAccounts", "recordInput": "recordId",
+ *     { "label": "Submit", "type": "flow", "name": "Submit_Account", "recordInput": "recordId",
  *       "inputs": { "reason": "From Explore" }, "confirm": "Send this account to the custodian?" },
- *     { "label": "Copy", "type": "apex", "name": "CloneAction",
+ *     { "label": "Copy", "type": "apex", "namespace": "unif", "name": "CloneAction",
  *       "inputs": { "plan": "Firm" }, "openOutput": "copyId" } ] }
  *
- * - `type` is apex or flow, `name` the class or flow's API name, and `namespace` its package's.
- *   Installed, this code finds only Unify's own action, by its bare name: under `unif` it is not
- *   found, and neither is an org's own Apex action or flow (README, Actions on a record).
+ * - `type` is apex or flow, `name` the class or flow's API name, and `namespace` its package's as
+ *   the org sees it: unif for Unify's own CloneAction, none for the org's own.
+ * - Installed, this code runs Unify's own actions and the org's own flows, but not the org's own
+ *   Apex: Salesforce does not find that from a package's code, so it is refused, and an org calls
+ *   its Apex from a flow and names the flow (README, Actions on a record).
  * - `recordInput` is the input that takes the record's Id (recordId when left out), and `inputs`
- *   are fixed values for the others.
+ *   are fixed values for the others. The Id goes as text: a flow's text input refuses an Id, and
+ *   an Apex Id input takes text.
  * - `openOutput` names an output that holds a record's Id, which the navigator then moves to (the
  *   copy a clone made).
  * - `confirm` is a question the person answers before it runs.
@@ -25,6 +28,10 @@
  */
 public with sharing class ReformActions {
   private static final Set<String> TYPES = new Set<String>{ 'apex', 'flow' };
+
+  // This code's own namespace: unif in the package, blank where Unify is source.
+  @TestVisible
+  private static final String OWN_NAMESPACE = ReformActions.class.getName().contains('.') ? ReformActions.class.getName().substringBefore('.') : '';
 
   /** What became of an action: whether it succeeded, what to tell the person, a record to open. */
   public class Outcome {
@@ -44,8 +51,13 @@ public with sharing class ReformActions {
     Map<String, Object> action = actionIn(ReformApi.structure(structureName), structureName, nodeAlias, label);
     String type = String.valueOf(action.get('type')).toLowerCase();
     String name = String.valueOf(action.get('name'));
-    String namespace = (String) action.get('namespace');
-    Invocable.Action invocable = String.isBlank(namespace)
+    String namespace = String.isBlank((String) action.get('namespace')) ? '' : (String) action.get('namespace');
+    if (type == 'apex' && namespace == '' && OWN_NAMESPACE != '') {
+      throw new ReformEngine.ReformException('The action ' + label + ' names this org\'s own Apex, which installed Unify cannot run: call it from a flow and name the flow');
+    }
+    // Code finds an action of its own namespace by the bare name only (under the namespace it is
+    // not found), another package's by its namespace, and the org's own by an empty one.
+    Invocable.Action invocable = namespace == OWN_NAMESPACE
       ? Invocable.Action.createCustomAction(type, name)
       : Invocable.Action.createCustomAction(type, namespace, name);
     Map<String, Object> inputs = action.get('inputs') instanceof Map<String, Object> ? (Map<String, Object>) action.get('inputs') : new Map<String, Object>();
@@ -53,7 +65,7 @@ public with sharing class ReformActions {
       invocable.setInvocationParameter(input, inputs.get(input));
     }
     String recordInput = String.isBlank((String) action.get('recordInput')) ? 'recordId' : (String) action.get('recordInput');
-    invocable.setInvocationParameter(recordInput, recordId);
+    invocable.setInvocationParameter(recordInput, String.valueOf(recordId));
 
     Invocable.Action.Result result = invocable.invoke()[0];
     Outcome outcome = new Outcome();

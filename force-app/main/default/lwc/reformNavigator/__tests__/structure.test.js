@@ -95,7 +95,7 @@ describe("a node's actions", () => {
                 account: {
                     blueprint: 'accounts',
                     actions: [
-                        { label: 'Copy', type: 'apex', name: 'CloneAction', confirm: 'Copy it?', inputs: { plan: 'Firm' } },
+                        { label: 'Copy', type: 'apex', namespace: 'unif', name: 'CloneAction', confirm: 'Copy it?', inputs: { plan: 'Firm' } },
                         { label: 'Submit', type: 'Flow', name: 'Submit_Account' },
                         { type: 'apex', name: 'Nameless' },
                         { label: 'Odd', type: 'quickAction', name: 'Anything' },

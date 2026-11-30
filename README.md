@@ -4,7 +4,7 @@ Solutions built with the Injectify framework. Each one is a working piece of an 
 
 The repository has two halves:
 
-- **`force-app/` is the Unify package** (unlocked, namespace `unif`, depending on Injectify): the four solutions, their sample objects and sample metadata, and `Unify`, the application they run on. Its current release is `Unify@0.2.0-1`, built on Injectify 0.4.0; the first was `Unify@0.1.0-1`. `Unify@0.3.0-3` (2026-11-22, a beta, not promoted) adds a lookup that makes its record and an Open action on lists, saves a row whose parent is set once, and ships the `Reform` permission set a user of the components needs. `Unify@0.3.0-8` (2026-11-24, a beta) adds Reform's navigator, `open` columns, `lookupTo`, `columnLimit` on lists, `pick` (a lookup's record chosen from a table) and a search box on every table. `Unify@0.3.0-12` (2026-11-29, a beta) adds actions on a navigator's records (as installed, only Unify's own `CloneAction` runs: see Actions on a record), the access lens, `reformScaffold` (a structure drawn from the schema), `Shares`, and picklists narrowed to the record type; a copy keeps its record type only when the person copying may use it.
+- **`force-app/` is the Unify package** (unlocked, namespace `unif`, depending on Injectify): the four solutions, their sample objects and sample metadata, and `Unify`, the application they run on. Its current release is `Unify@0.2.0-1`, built on Injectify 0.4.0; the first was `Unify@0.1.0-1`. `Unify@0.3.0-3` (2026-11-22, a beta, not promoted) adds a lookup that makes its record and an Open action on lists, saves a row whose parent is set once, and ships the `Reform` permission set a user of the components needs. `Unify@0.3.0-8` (2026-11-24, a beta) adds Reform's navigator, `open` columns, `lookupTo`, `columnLimit` on lists, `pick` (a lookup's record chosen from a table) and a search box on every table. `Unify@0.3.0-14` (2026-11-29, a beta) adds actions on a navigator's records (Unify's own action and the org's own flows: see Actions on a record), the access lens, `reformScaffold` (a structure drawn from the schema), `Shares`, and picklists narrowed to the record type; a copy keeps its record type only when the person copying may use it.
 - **`subscriber/` is an org's own side**, deployed as source and never packaged: the org's entry point (`App`), example classes, the tests that check the framework's guides, and the demo.
 
 Code in the examples below is written as it reads in this repository, without a prefix. In an org that installs the package, the solutions' names carry it: `unif.Cloner.copy(...)`, `unif.RollupHandler`, `unif__Rollup_Rule__mdt`.
@@ -176,22 +176,24 @@ A node of a stored structure can carry `actions`: buttons on its record in the n
 ```json
 "account": { "blueprint": "accounts", "actions": [
   { "label": "Submit", "type": "flow", "name": "Submit_Account", "confirm": "Send it to the custodian?" },
-  { "label": "Copy", "type": "apex", "name": "CloneAction",
+  { "label": "Copy", "type": "apex", "namespace": "unif", "name": "CloneAction",
     "inputs": { "plan": "Firm" }, "openOutput": "copyId" } ] }
 ```
 
-- `type` is `apex` or `flow`, `name` is the class or the flow's API name, and `namespace` is the name's package, if it has one (not for Unify's own action: see below).
-- `recordInput` is the input that takes the record's Id (`recordId` when left out), and `inputs` are fixed values for the others.
+- `type` is `apex` or `flow`, `name` is the class or the flow's API name, and `namespace` is the name's package as the org sees it: `unif` for Unify's own `CloneAction`, none for the org's own.
+- `recordInput` is the input that takes the record's Id (`recordId` when left out), and `inputs` are fixed values for the others. The Id is sent as text: a flow's text `recordId` refuses an Id, and an Apex `Id` input takes text.
 - `openOutput` names an output holding a record's Id, which the navigator moves to afterwards (the copy a clone made). Otherwise the place is drawn afresh, since the action may have changed the record.
 - `confirm` is a question the person answers before the action runs.
 
 An action runs only from a **stored** structure. The page sends the structure's name, the node and the label, and `ReformActions` reads the rest from the stored record, so a page cannot ask for anything else. A structure given to the navigator whole shows no buttons, and says so. The action runs as the person, for a record they can read (anything else is refused first), with what their own access allows; a flow runs by its own settings. A failure the action reports, such as an action name that does not exist, comes back as a message rather than an error. `ReformActionsTest` runs `CloneAction` this way.
 
-**As installed, only Unify's own action ran.** This was checked with 0.3.0-12, installed in a scratch org, as its admin, clicking each way of writing an action:
-- `CloneAction` written as above, with no `namespace`, made its copy. Written with `"namespace": "unif"`, or as `unif__CloneAction`, it was "not found".
-- An action of the org's own was "not found" in every form tried: an Apex `@InvocableMethod` (in a `global` class), bare or with the namespace `c`, and an autolaunched flow.
-- The org's own Apex found all of them, so the limit is in how the package's code looks names up. Other ways to reach an org's action are untried.
-- A flow also refused the record's Id for a text `recordId` when the org's own Apex passed one, and `ReformActions` passes an Id. That is read from the code, not run through the navigator.
+**What installed Unify can run.** Salesforce looks an action's name up from the namespace of the code that asks, so the package's code reaches less than an org's own Apex does. Checked with 0.3.0-14 installed in a scratch org, clicking each case as the org's admin:
+- Unify's own `CloneAction`, written as above with `"namespace": "unif"`, made its copy.
+- The org's own autolaunched flows ran, among them one that calls the org's own Apex action.
+- The org's own Apex action is refused before it runs, with a message saying to call it from a flow. A probe build tried it with no namespace, an empty one and `c`, and the package's code found it in none of them, though the org's own Apex finds it.
+- An action in another package is untried.
+
+Where Unify is source, with no namespace, the org's own Apex is Unify's, and it runs. `ReformActionsTest` checks both cases.
 
 ### The access lens
 
