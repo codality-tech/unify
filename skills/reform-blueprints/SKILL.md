@@ -110,7 +110,7 @@ when what they want needs a version they do not have.
    </componentInstance>
    ```
 
-   Users also need the `Reform` permission set (`unif__Reform`).
+   Users also need the `Reform` permission set (`unif__Reform`). It is enough to walk a stored structure and run its actions. Saving a structure (`reformScaffold`) needs create on `unif__Reform_Blueprint__c` and edit on its `Structure__c`, which `Reform` does not grant (checked with 0.3.0-14).
 
 ## The bundle
 
