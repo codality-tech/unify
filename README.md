@@ -163,6 +163,7 @@ Searching by name finds a record whose name the user knows. To see the records t
 - **Filters that reach up the trail.** An edge's `filter` is a rule over the child's records, and `{~household.Id}` in it is the Id of the latest household on the trail. An edge that names a node the trail has not been through is not drawn, and the navigator says so.
 - `createable`, `updateable` and `deleteable` on an edge are laid over the child's blueprint there.
 - `label` names the list down, and `labelUp` the record up (the parent node's label when empty). The record up is shown to open, not to change, in its first two columns: its own place has its form.
+- **Lists keep up with each other.** A record saved or deleted in one list loads the place's other lists again, and the records it belongs to: what a save changes (a share a trigger made, a record that moved) may be what another list shows. The record's own form is left as it is. The button beside the trail draws the whole place afresh, for what a job or another person changed since.
 - **Not handled yet:** a filter can use only a record's Id from the trail (`{~household.Id}`), not its other fields, and a child's lookup must hold the parent's own Id: a membership row's `ContactId` holds a Person Account's contact, not the account, so a person's membership rows are not an edge down from the person.
 
 The same structure can be written nested, from the first blueprint down: a blueprint holds `related` (its children, `{ "field", "blueprint" }`) and `lookups` (its parents), and those hold their own. A blueprint met again by name is the same node.
@@ -193,7 +194,7 @@ An action runs only from a **stored** structure. The page sends the structure's 
 - The org's own Apex action is refused before it runs, with a message saying to call it from a flow. A probe build tried it with no namespace, an empty one and `c`, and the package's code found it in none of them, though the org's own Apex finds it.
 - An action in another package is untried.
 
-Installed, an `apex` action with no `namespace` always means the org's own, so `CloneAction` written that way is refused too. From the build after 0.3.0-14 the message gives both ways out: add `"namespace": "unif"` for Unify's own action, or call the org's Apex from a flow. In 0.3.0-14 it names only the flow.
+Installed, an `apex` action with no `namespace` always means the org's own, so `CloneAction` written that way is refused too. From 0.3.0-15 the message gives both ways out: add `"namespace": "unif"` for Unify's own action, or call the org's Apex from a flow. In 0.3.0-14 it names only the flow.
 
 Where Unify is source, with no namespace, the org's own Apex is Unify's, and it runs. `ReformActionsTest` checks both cases.
 
@@ -207,6 +208,7 @@ A sharing design is checked this way on the real records: does an advisor of one
 
 - **The record checked is the one the row opens.** A junction row is controlled by its parent, so its own access says little.
 - **The answer is the platform's.** It comes from `UserRecordAccess`, two queries for each kind of record shown: one for the asker and one for the user chosen.
+- **The level is what the answers reach without a gap**: read, then edit, delete, transfer and full, each only on top of the one before. `MaxAccessLevel` is not used. For a branch unit of Financial Services Cloud the platform answered All, there and in `HasAllAccess`, for a record the user could not read (seen at API 68), while its read and edit answers were right.
 - **The asker sees nothing new.** Only records the asker can read are answered. Anyone without the permission is refused, and the server checks this, not the page.
 - **No answer is "Not known", never "Can't see".** The platform answers for active users only, and not for some kinds of record, such as share rows.
 - **The lens follows the page.** It is asked again for every page, search and user, and an answer to an earlier question is dropped.
