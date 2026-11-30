@@ -34,7 +34,8 @@ const SEARCH_DELAY = 300;
  * openInPlace, nothing leaves the page: the first column that opens a record (or the first column)
  * is a button, and Open fires `open` for the host to move to the record.
  * Fires `new` when the user asks for a new record and `edit` with { recordId } for an existing one.
- * Deleting is done here, after the user confirms.
+ * Deleting is done here, after the user confirms, and fires `deleted` with { recordId }, so a host
+ * that shows other lists can load them again.
  *
  * A search box above the table narrows it to the records the server's search finds for the term
  * (two characters or more), within the blueprint's own filters. hideSearch leaves it out.
@@ -379,6 +380,7 @@ export default class ReformList extends NavigationMixin(LightningElement) {
         try {
             await removeRecord({ blueprint: this.blueprint, recordId });
             this.dispatchEvent(new ShowToastEvent({ title: `${this.view.label} deleted`, variant: 'success' }));
+            this.dispatchEvent(new CustomEvent('deleted', { detail: { recordId } }));
             // Deleting the last row of a page leaves nothing to show there.
             if (this.view.rows.length === 1 && this.skip > 0) {
                 this.skip = Math.max(0, this.skip - this.view.pageSize);

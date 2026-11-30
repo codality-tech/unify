@@ -141,6 +141,42 @@ describe('c-reform-panel', () => {
         expect(listPage).toHaveBeenCalledTimes(3);
     });
 
+    it('tells its host when a record was saved or deleted, and not when the form was cancelled', async () => {
+        const element = await mount({ blueprintName: 'people' });
+        const saved = jest.fn();
+        const deleted = jest.fn();
+        element.addEventListener('saved', saved);
+        element.addEventListener('deleted', deleted);
+
+        listIn(element).dispatchEvent(new CustomEvent('new'));
+        await flush();
+        entryIn(element).dispatchEvent(new CustomEvent('cancel'));
+        await flush();
+        expect(saved).not.toHaveBeenCalled();
+
+        listIn(element).dispatchEvent(new CustomEvent('new'));
+        await flush();
+        entryIn(element).dispatchEvent(new CustomEvent('saved', { detail: { recordId: '003B' } }));
+        await flush();
+        expect(saved.mock.calls[0][0].detail).toEqual({ recordId: '003B' });
+
+        listIn(element).dispatchEvent(new CustomEvent('deleted', { detail: { recordId: '003A' } }));
+        expect(deleted.mock.calls[0][0].detail).toEqual({ recordId: '003A' });
+    });
+
+    it('loads its list again when its host asks, and waits while a record is being entered', async () => {
+        const element = await mount({ blueprintName: 'people' });
+        expect(listPage).toHaveBeenCalledTimes(1);
+
+        await element.refresh();
+        expect(listPage).toHaveBeenCalledTimes(2);
+
+        listIn(element).dispatchEvent(new CustomEvent('new'));
+        await flush();
+        await element.refresh();
+        expect(listPage).toHaveBeenCalledTimes(2);
+    });
+
     it("enters a record for one of the form's lookups in a form of its own, and hands it back", async () => {
         const element = await mount({ blueprintName: 'people' });
         listIn(element).dispatchEvent(new CustomEvent('new'));

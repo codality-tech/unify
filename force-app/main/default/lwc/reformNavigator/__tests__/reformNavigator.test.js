@@ -284,6 +284,53 @@ describe('c-reform-navigator', () => {
         expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
     });
 
+    it('loads the other lists again when a record is saved or deleted in one, and leaves the form alone', async () => {
+        const element = await mount({ structureName: 'explore' });
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+        const shown = form(element);
+        const members = panelTitled(element, 'Members');
+        const others = downPanels(element).filter((panel) => panel !== members);
+        const refreshed = [...others, ...upLists(element)].map((list) => jest.spyOn(list, 'refresh'));
+        const own = jest.spyOn(members, 'refresh');
+        const readsBefore = reads().length;
+
+        members.dispatchEvent(new CustomEvent('saved', { detail: { recordId: 'M1' } }));
+        await flush();
+
+        expect(refreshed.length).toBe(3);
+        refreshed.forEach((refresh) => expect(refresh).toHaveBeenCalledTimes(1));
+        expect(own).not.toHaveBeenCalled();
+        expect(form(element)).toBe(shown);
+        expect(reads().length).toBe(readsBefore);
+
+        members.dispatchEvent(new CustomEvent('deleted', { detail: { recordId: 'M1' } }));
+        await flush();
+
+        refreshed.forEach((refresh) => expect(refresh).toHaveBeenCalledTimes(2));
+    });
+
+    it('draws the place afresh when asked, at a record and at the start', async () => {
+        const element = await mount({ structureName: 'explore' });
+        const startBefore = listPage.mock.calls.length;
+
+        element.shadowRoot.querySelector('[data-id="refresh"]').click();
+        await flush();
+
+        expect(listPage.mock.calls.length).toBeGreaterThan(startBefore);
+        expect(crumbs(element)).toEqual(['Unit: All']);
+
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+        const shown = form(element);
+        const readsBefore = reads().length;
+
+        element.shadowRoot.querySelector('[data-id="refresh"]').click();
+        await flush();
+
+        expect(reads().length).toBe(readsBefore + 1);
+        expect(form(element)).not.toBe(shown);
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
+    });
+
     it('shows the mistakes in a structure and works with the rest', async () => {
         loadStructure.mockResolvedValue(JSON.stringify({ ...STRUCTURE, edges: [...STRUCTURE.edges, { parent: 'unit', child: 'ghost', field: 'X__c' }] }));
         const element = await mount({ structureName: 'explore' });

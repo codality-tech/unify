@@ -11,7 +11,7 @@
                         <c-reform-entry
                             blueprint={definition}
                             record-id={enteringId}
-                            onsaved={handleDone}
+                            onsaved={handleSaved}
                             oncancel={handleDone}
                             oncreaterecord={handleMake}
                             onnewrecord={handleNewPicked}
@@ -49,6 +49,7 @@
                     onnew={handleNew}
                     onedit={handleEdit}
                     onopen={handleOpen}
+                    ondeleted={handleDeleted}
                 ></c-reform-list>
             </template>
             <p lwc:else class="slds-text-color_weak" data-id="unconfigured">Choose a blueprint for this panel.</p>

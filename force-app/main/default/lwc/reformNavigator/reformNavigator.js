@@ -18,6 +18,9 @@ import { read, fill, nameColumnFor, copied } from './structure';
  * on this screen, and the trail at the top goes back to any step. With no record yet (an app
  * page), it starts with the start node's list.
  *
+ * A record saved or deleted in one list loads the place's other lists again, and the button beside
+ * the trail draws the whole place afresh, for what a job or another person changed.
+ *
  * On a record page it starts at that record: at the start node given, or else at the first node
  * whose blueprint lists the record.
  *
@@ -301,6 +304,23 @@ export default class ReformNavigator extends LightningElement {
 
     // After a save the record may belong somewhere else; after a cancel the form starts over.
     handleSaved() {
+        this.arrive(this.trail.slice(0, -1), { ...this.here, name: undefined });
+    }
+
+    // A record saved or deleted in one list may be what the others show (a share a trigger made, a
+    // record that moved): the other lists of this place, and what it belongs to, load again. The
+    // record's own form is left alone, so nothing typed there is lost.
+    handleChildChanged(event) {
+        this.template.querySelectorAll('c-reform-panel[data-id="down"]').forEach((panel) => {
+            if (panel !== event.currentTarget) {
+                panel.refresh();
+            }
+        });
+        this.template.querySelectorAll('c-reform-list[data-id="up"]').forEach((list) => list.refresh());
+    }
+
+    // The place drawn afresh, for what changed without a save here: a job's work, another person's.
+    handleRefresh() {
         this.arrive(this.trail.slice(0, -1), { ...this.here, name: undefined });
     }
 

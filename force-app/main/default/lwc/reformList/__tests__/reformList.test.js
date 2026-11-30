@@ -261,9 +261,11 @@ describe('c-reform-list', () => {
         ]);
     });
 
-    it('deletes after the user confirms, then loads again', async () => {
+    it('deletes after the user confirms, then loads again and tells its host', async () => {
         LightningConfirm.open = jest.fn().mockResolvedValue(true);
         const element = await mount();
+        const deleted = jest.fn();
+        element.addEventListener('deleted', deleted);
 
         rowAction(element, 'delete', { Id: '006A' });
         await flush();
@@ -271,17 +273,21 @@ describe('c-reform-list', () => {
         expect(LightningConfirm.open).toHaveBeenCalledTimes(1);
         expect(removeRecord).toHaveBeenCalledWith({ blueprint: BLUEPRINT, recordId: '006A' });
         expect(listPage).toHaveBeenCalledTimes(2);
+        expect(deleted.mock.calls[0][0].detail).toEqual({ recordId: '006A' });
     });
 
     it('leaves the record alone when the user does not confirm', async () => {
         LightningConfirm.open = jest.fn().mockResolvedValue(false);
         const element = await mount();
+        const deleted = jest.fn();
+        element.addEventListener('deleted', deleted);
 
         rowAction(element, 'delete', { Id: '006A' });
         await flush();
 
         expect(removeRecord).not.toHaveBeenCalled();
         expect(listPage).toHaveBeenCalledTimes(1);
+        expect(deleted).not.toHaveBeenCalled();
     });
 
     it('says so when there is nothing to list', async () => {

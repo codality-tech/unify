@@ -20,16 +20,26 @@
             </div>
 
             <template lwc:if={ready}>
-                <nav role="navigation" aria-label="Where you are" class="slds-m-bottom_small">
-                    <ol class="slds-breadcrumb slds-list_horizontal slds-wrap">
-                        <template for:each={crumbs} for:item="crumb">
-                            <li key={crumb.key} class="slds-breadcrumb__item">
-                                <a lwc:if={crumb.earlier} href="#" data-index={crumb.index} data-id="crumb" onclick={handleCrumb}>{crumb.text}</a>
-                                <span lwc:else class="slds-p-horizontal_x-small" data-id="here">{crumb.text}</span>
-                            </li>
-                        </template>
-                    </ol>
-                </nav>
+                <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center slds-m-bottom_small">
+                    <nav role="navigation" aria-label="Where you are">
+                        <ol class="slds-breadcrumb slds-list_horizontal slds-wrap">
+                            <template for:each={crumbs} for:item="crumb">
+                                <li key={crumb.key} class="slds-breadcrumb__item">
+                                    <a lwc:if={crumb.earlier} href="#" data-index={crumb.index} data-id="crumb" onclick={handleCrumb}>{crumb.text}</a>
+                                    <span lwc:else class="slds-p-horizontal_x-small" data-id="here">{crumb.text}</span>
+                                </li>
+                            </template>
+                        </ol>
+                    </nav>
+                    <lightning-button-icon
+                        icon-name="utility:refresh"
+                        alternative-text="Load this place again"
+                        title="Load this place again"
+                        variant="border-filled"
+                        onclick={handleRefresh}
+                        data-id="refresh"
+                    ></lightning-button-icon>
+                </div>
 
                 <div lwc:if={lensAvailable} class="slds-grid slds-grid_vertical-align-end slds-m-bottom_small" data-id="lens-bar">
                     <lightning-record-picker
@@ -110,6 +120,8 @@
                                     open-in-place
                                     lens-user-id={lensUserId}
                                     onopen={handleOpenDown}
+                                    onsaved={handleChildChanged}
+                                    ondeleted={handleChildChanged}
                                     data-index={panel.index}
                                     data-id="down"
                                 ></c-reform-panel>

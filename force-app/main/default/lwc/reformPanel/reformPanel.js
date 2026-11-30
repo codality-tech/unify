@@ -15,6 +15,10 @@ import { LightningElement, api } from 'lwc';
  * When the user asks for New in a lookup's table to choose from, the panel shows that record's form
  * the same way, but the record is saved there, on its own, and the lookup is filled with it. A user
  * is made this way: it is a setup object, and cannot be saved with an ordinary record.
+ *
+ * A host that shows several panels hears `saved` and `deleted` (each with { recordId }) when a record
+ * of this one was saved or deleted, and calls refresh() on the others: what a save changes, a share
+ * made by a trigger or a total, may be what another list shows.
  */
 export default class ReformPanel extends LightningElement {
     /** API name of a stored blueprint. */
@@ -77,11 +81,28 @@ export default class ReformPanel extends LightningElement {
         this.entering = true;
     }
 
+    /** Loads the list again, when the list is what is showing: for a host, when something else changed its records. */
+    @api
+    refresh() {
+        const list = this.template.querySelector('c-reform-list');
+        return list ? list.refresh() : Promise.resolve();
+    }
+
     // Saved or cancelled: back to the list, which loads afresh.
     handleDone() {
         this.entering = false;
         this.enteringId = undefined;
         this.making = undefined;
+    }
+
+    // Saved: back to the list, and the host is told.
+    handleSaved(event) {
+        this.handleDone();
+        this.dispatchEvent(new CustomEvent('saved', { detail: event.detail }));
+    }
+
+    handleDeleted(event) {
+        this.dispatchEvent(new CustomEvent('deleted', { detail: event.detail }));
     }
 
     get entryClass() {
