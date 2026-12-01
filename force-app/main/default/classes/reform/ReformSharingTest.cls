@@ -150,6 +150,37 @@ private class ReformSharingTest {
     Assert.isNull(nameOf(mine));
   }
 
+  // The platform reports no access at all to a share row, even for the person who can read it. Its
+  // form still opens, to be read, and says it cannot be saved; a save is refused as before.
+  @IsTest
+  static void aRecordThePlatformHasNoAnswerForOpensToBeRead() {
+    User colleague = colleague();
+    Reform_Private_Sample__c theirs = someoneElses(colleague, 'Read');
+    Id shareId = [SELECT Id FROM Reform_Private_Sample__Share WHERE ParentId = :theirs.Id AND UserOrGroupId = :colleague.Id].Id;
+    ReformEngine shares = new ReformEngine(
+      ReformPlan.compile(
+        ReformDefinition.fromMap(
+          new Map<String, Object>{
+            'sobjectName' => String.valueOf(Reform_Private_Sample__Share.SObjectType),
+            'elements' => new List<Object>{ new Map<String, Object>{ 'field' => new Map<String, Object>{ 'name' => 'AccessLevel' } } }
+          }
+        )
+      )
+    );
+
+    ReformView.Form shown = shares.form(new Map<String, Object>{ 'Id' => shareId }, false, true);
+    Assert.areEqual(shareId, shown.recordId, 'it opens');
+    Assert.areEqual('Read', shown.parts[0].value);
+    Assert.isFalse(shown.canEdit, 'and offers no save');
+
+    try {
+      shares.form(new Map<String, Object>{ 'Id' => shareId, 'AccessLevel' => 'Edit' }, true);
+      Assert.fail('the save is refused');
+    } catch (ReformEngine.ReformException refused) {
+      Assert.isTrue(refused.getMessage().endsWith('does not exist, or you cannot see it'), refused.getMessage());
+    }
+  }
+
   // Beneath the engine's own checks: what a unit of work does with a record shared for reading only.
   // A work inherits the sharing of the class that calls it, and user mode enforces sharing whoever calls.
 

@@ -725,6 +725,17 @@ describe('c-reform-entry', () => {
             expect(button(element, 'edit')).not.toBeNull();
         });
 
+        it("still lists a blueprint's mistakes above the values", async () => {
+            computeNamedForm.mockResolvedValue(
+                stored({ parts: [...stored().parts, part({ kind: 'FIELD', visible: false, problems: ['Opportunity has no field named Nope__c'] })] })
+            );
+            const element = await mount({ recordId: DEAL_ID, viewFirst: true });
+
+            const listed = [...element.shadowRoot.querySelectorAll('[data-id="problem"]')].map((item) => item.textContent);
+            expect(listed).toEqual(['Element 10: Opportunity has no field named Nope__c']);
+            expect(textOf(element, 'Name')).toBe('Acme deal');
+        });
+
         it("opens a new record's form at once", async () => {
             computeNamedForm.mockResolvedValue(view({ canEdit: true }));
             const element = await mount({ viewFirst: true });

@@ -307,8 +307,18 @@ public with sharing class ReformEngine {
     return editing ? described.isUpdateable() && plan.definition.updateable != false : described.isCreateable() && plan.definition.createable != false;
   }
 
+  // For a form that is being shown, so it does not refuse: the record is already read, with sharing.
+  // Where the platform has no answer for a record (a share row: it reports no access to those at
+  // all), the form opens to be read and offers no save. The save itself still refuses.
   private Boolean mayBeSaved(SObject working, Boolean editing) {
-    return savesHere(editing) && (!editing || access(working.Id).HasEditAccess);
+    if (!savesHere(editing)) {
+      return false;
+    }
+    if (!editing) {
+      return true;
+    }
+    UserRecordAccess answer = answered(working.Id);
+    return answer != null && answer.HasEditAccess == true;
   }
 
   // Checks the user's permissions and the blueprint's required fields, then writes only the fields
@@ -371,8 +381,18 @@ public with sharing class ReformEngine {
     return stored != sent;
   }
 
-  // What sharing lets the user do with one record. Object permissions are checked separately.
+  // What sharing lets the user do with one record, for something they are about to do to it: a
+  // record they cannot read is refused. Object permissions are checked separately.
   private UserRecordAccess access(Id recordId) {
+    UserRecordAccess answer = answered(recordId);
+    if (answer == null) {
+      throw new ReformException('That ' + plan.label + ' does not exist, or you cannot see it');
+    }
+    return answer;
+  }
+
+  // The platform's answer for one record, or null where it says the user cannot read it or says nothing.
+  private UserRecordAccess answered(Id recordId) {
     // Inline: the framework always selects Id (Injectify 0.4.0), and UserRecordAccess refuses it.
     // code-analyzer-suppress(pmd:InjectifyInlineQuery)
     List<UserRecordAccess> found = [
@@ -381,10 +401,7 @@ public with sharing class ReformEngine {
       WHERE UserId = :UserInfo.getUserId() AND RecordId = :recordId
     ];
     // code-analyzer-unsuppress(pmd:InjectifyInlineQuery)
-    if (found.isEmpty() || !found[0].HasReadAccess) {
-      throw new ReformException('That ' + plan.label + ' does not exist, or you cannot see it');
-    }
-    return found[0];
+    return found.isEmpty() || !found[0].HasReadAccess ? null : found[0];
   }
 
   private ReformView.Form view(SObject working, Boolean editing, Boolean names) {

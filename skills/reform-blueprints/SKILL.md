@@ -48,9 +48,9 @@ the org, so ask before running it.
 | 0.3.0-14 | `actions` on a node (installed: Unify's own `CloneAction` and the org's own flows, not its Apex); the access lens; `reformScaffold`; picklists narrowed to the record type |
 | 0.3.0-17 (promoted, release 0.3.0) | an access lens that is right where the platform's `MaxAccessLevel` is not (before it, the lens can say Full for a Financial Services Cloud branch unit the user cannot read); the navigator's lists reload after a save in one of them, and a button draws the place afresh |
 | 0.4.0-1 (beta) | `showWhen` on an action; an Apex action's refusal shown in its own words |
-| 0.4.0-2 (beta) | the navigator shows a record as plain values with an Edit button (no key: it is how the navigator draws); a save writes only what differs from what is stored, and nothing when nothing does |
+| 0.4.0-3 (beta) | the navigator shows a record as plain values with an Edit button (no key: it is how the navigator draws); a save writes only what differs from what is stored, and nothing when nothing does. Skip 0.4.0-2, the first build of this: there a share row's place cannot be opened |
 
-0.3.0-17 is the released 0.3.0 and installs anywhere. The builds before it, 0.3.0-1 to 0.3.0-16, and 0.4.0-1 and 0.4.0-2 after it are betas, which install only in scratch orgs and sandboxes. Tell the user
+0.3.0-17 is the released 0.3.0 and installs anywhere. The builds before it, 0.3.0-1 to 0.3.0-16, and 0.4.0-1 to 0.4.0-3 after it are betas, which install only in scratch orgs and sandboxes. Tell the user
 when what they want needs a version they do not have.
 
 ## The method
@@ -331,7 +331,7 @@ and the dry-run the ones marked *(dry-run)*.
 9. **A child's lookup must hold the parent's own Id.** A Person Account's contact rows hold its
    contact's Id, not the account's, so they are not an edge down from the account.
 10. **`updateable: false` hides the field on an existing record.** It does not draw it read-only.
-    (From 0.4.0-2 the navigator shows a record as plain values until Edit is pressed, but a field
+    (From 0.4.0-3 the navigator shows a record as plain values until Edit is pressed, but a field
     hidden this way is hidden there too.)
 11. **A new record's record type can be the platform's choice.** With no `recordTypeDeveloperName`
     and no `RecordTypeId` on the form, a user whose default is the master and who has several other
