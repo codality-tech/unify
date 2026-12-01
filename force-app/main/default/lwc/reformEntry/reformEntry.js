@@ -2,6 +2,7 @@ import { LightningElement, api, wire } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { getPicklistValuesByRecordType } from 'lightning/uiObjectInfoApi';
 import computeForm from '@salesforce/apex/ReformApi.form';
+import computeNamedForm from '@salesforce/apex/ReformApi.formWithNames';
 
 // How long to wait after a change before asking the server again, so typing is not a request per key.
 const RECOMPUTE_DELAY = 350;
@@ -21,6 +22,7 @@ const INPUT_TYPES = {
 };
 const FORMATTERS = { CURRENCY: 'currency', PERCENT: 'percent-fixed' };
 const STEPS = { CURRENCY: '0.01', DOUBLE: 'any', PERCENT: 'any', INTEGER: '1', LONG: '1' };
+const NUMBER_STYLES = { CURRENCY: 'currency', PERCENT: 'percent-fixed' };
 const INPUT_SELECTOR = 'lightning-input, lightning-textarea, lightning-combobox, lightning-dual-listbox, lightning-record-picker';
 
 /**
@@ -29,6 +31,13 @@ const INPUT_SELECTOR = 'lightning-input, lightning-textarea, lightning-combobox,
  * The server decides everything: which elements show, what their text says, what each field holds.
  * This component draws that, remembers what the user has changed, and asks again when a field the
  * blueprint's rules or text depend on (a "reactive" field) changes. Nothing is saved until Save.
+ *
+ * For a record that is stored, only what differs from what is stored is sent, and Save waits until
+ * something does: a value typed and typed back is no change. A new record's Save is always there.
+ *
+ * With `viewFirst`, a stored record is shown as plain values under its label, with an Edit button
+ * where the server says the user may save it. Edit opens the inputs; Save and Cancel go back to the
+ * values. For a place where records are read more often than changed, such as a navigator.
  *
  * Fires `saved` with { recordId, name } after a save (name: the first two text values, such as a
  * first and last name), and `cancel` when the user backs out.
@@ -56,6 +65,8 @@ export default class ReformEntry extends LightningElement {
     @api blueprint;
     /** Leave the buttons out, for a host that supplies its own and calls save(). */
     @api hideActions = false;
+    /** Show a stored record as plain values first, with an Edit button. A new record's form is always open. */
+    @api viewFirst = false;
 
     view;
     busy = false;
@@ -64,6 +75,11 @@ export default class ReformEntry extends LightningElement {
     // What the user has changed since the form was loaded or saved, by field API name. A lookup
     // whose record is to be made holds { create: { ...its values } }.
     changes = {};
+    // Each field's stored value and type, from the last answer to a request that sent no changes:
+    // what a change is measured against.
+    baseline = {};
+    // With viewFirst: true from Edit until a save or a cancel.
+    editingNow = false;
     // What to call each record to be made, by its lookup's API name.
     made = {};
     // What to call each record chosen from a lookup's table, by the lookup's API name.
@@ -99,6 +115,7 @@ export default class ReformEntry extends LightningElement {
         this.loadedRecordId = value;
         if (changed && this.connected) {
             this.forgetChanges();
+            this.editingNow = false;
             this.compute(false);
         }
     }
@@ -162,23 +179,46 @@ export default class ReformEntry extends LightningElement {
         return inputs.reduce((soFar, input) => input.reportValidity() !== false && soFar, true);
     }
 
+    // What is sent: for a new record everything entered, for a stored one only what differs from
+    // what is stored.
+    get outgoing() {
+        if (!this.loadedRecordId) {
+            return { ...this.changes };
+        }
+        const differing = {};
+        Object.keys(this.changes).forEach((field) => {
+            const stored = this.baseline[field];
+            if (!stored || !same(this.changes[field], stored.value, stored.kind)) {
+                differing[field] = this.changes[field];
+            }
+        });
+        return differing;
+    }
+
     async compute(save) {
         const request = ++this.latestRequest;
-        const values = { ...this.changes };
+        const values = this.outgoing;
+        const sentNone = Object.keys(values).length === 0;
         if (this.loadedRecordId) {
             values.Id = this.loadedRecordId;
         }
         this.busy = true;
         try {
-            const view = await computeForm({ blueprint: this.blueprint, values, save });
+            // With names, the server names each lookup's record, for the values a reader is shown.
+            const ask = this.viewFirst ? computeNamedForm : computeForm;
+            const view = await ask({ blueprint: this.blueprint, values, save });
             if (request !== this.latestRequest) {
                 return undefined;
             }
             this.failure = undefined;
             this.view = view;
+            if (save || sentNone) {
+                this.baseline = storedIn(view);
+            }
             this.aimPicklists();
             if (save) {
                 this.forgetChanges();
+                this.editingNow = false;
                 this.loadedRecordId = view.recordId;
                 this.dispatchEvent(new ShowToastEvent({ title: `${view.label} saved`, variant: 'success' }));
                 this.dispatchEvent(new CustomEvent('saved', { detail: { recordId: view.recordId, name: this.typedName } }));
@@ -328,22 +368,54 @@ export default class ReformEntry extends LightningElement {
     }
 
     handleSave() {
-        this.save();
+        if (!this.saveDisabled) {
+            this.save();
+        }
     }
 
+    handleEdit() {
+        this.editingNow = true;
+    }
+
+    // With viewFirst, backing out of a stored record goes back to its values as they are stored.
     handleCancel() {
+        if (this.viewFirst && this.loadedRecordId) {
+            const asked = Object.keys(this.outgoing).length > 0;
+            this.forgetChanges();
+            this.editingNow = false;
+            if (asked) {
+                this.compute(false);
+            }
+        }
         this.dispatchEvent(new CustomEvent('cancel'));
+    }
+
+    // A stored record shown as plain values: viewFirst, until Edit.
+    get reading() {
+        return this.viewFirst === true && !!this.loadedRecordId && !this.editingNow;
     }
 
     get heading() {
         if (!this.view) {
             return '';
         }
+        if (this.reading) {
+            return this.view.label;
+        }
         return this.view.recordId ? `Edit ${this.view.label}` : `New ${this.view.label}`;
     }
 
+    get showEdit() {
+        return this.reading && !this.hideActions && !!this.view && this.view.canEdit === true;
+    }
+
     get showActions() {
-        return !this.hideActions && !!this.view;
+        return !this.hideActions && !!this.view && !this.reading;
+    }
+
+    // A stored record's Save waits for something that differs from what is stored.
+    get saveDisabled() {
+        return this.busy || (!!this.loadedRecordId && Object.keys(this.outgoing).length === 0);
     }
 
     // Every mistake in the blueprint, for whoever maintains it.
@@ -370,7 +442,7 @@ export default class ReformEntry extends LightningElement {
         return this.view.parts
             .map((part, index) => ({ part, index }))
             .filter(({ part }) => part.visible)
-            .map(({ part, index }) => drawable(part, index, this.changes, this.made, this.picked, this.picking, this.typeValues));
+            .map(({ part, index }) => drawable(part, index, this.changes, this.made, this.picked, this.picking, this.typeValues, this.reading));
     }
 }
 
@@ -387,7 +459,90 @@ function optionsFor(part, value, typeValues) {
     return offered;
 }
 
-function drawable(part, index, changes, made, picked, picking, typeValues) {
+// Each field's value as the server holds it, with its type.
+function storedIn(view) {
+    const stored = {};
+    (view.parts || []).forEach((part) => {
+        if (part.kind === 'FIELD' && part.name) {
+            stored[part.name] = { value: part.value, kind: part.dataType };
+        }
+    });
+    return stored;
+}
+
+// Whether a value entered is the value stored. Where the two cannot be compared with confidence
+// they count as different: a spare write is better than a Save that never comes.
+function same(entered, stored, kind) {
+    const blank = (value) => value === null || value === undefined || value === '';
+    if (blank(entered) || blank(stored)) {
+        return blank(entered) && blank(stored);
+    }
+    if (typeof entered === 'object' || typeof stored === 'object') {
+        return false;
+    }
+    if (kind === 'BOOLEAN') {
+        return (entered === true) === (stored === true);
+    }
+    if (INPUT_TYPES[kind] === 'number') {
+        return Number(entered) === Number(stored);
+    }
+    if (kind === 'MULTIPICKLIST') {
+        const sorted = (value) => String(value).split(';').sort().join(';');
+        return sorted(entered) === sorted(stored);
+    }
+    if (kind === 'DATETIME') {
+        const [one, other] = [Date.parse(entered), Date.parse(stored)];
+        return !Number.isNaN(one) && one === other;
+    }
+    return String(entered) === String(stored);
+}
+
+// How a field's value is shown to a reader. An empty value is shown as nothing, whatever its type.
+function readOf(part, type, value, options, isLookup) {
+    const empty = value === null || value === undefined || value === '';
+    const labelOf = (held) => {
+        const option = options.find((each) => each.value === held);
+        return option ? option.label : held;
+    };
+    let kind = 'text';
+    let text = empty ? '' : String(value);
+    if (type === 'BOOLEAN') {
+        kind = 'checkbox';
+    } else if (empty) {
+        kind = 'text';
+    } else if (isLookup) {
+        // The server's name for the record; without one (a record the user cannot see by name), a
+        // picker that cannot be changed shows what the platform will.
+        kind = part.valueName ? 'text' : 'picker';
+        text = part.valueName || '';
+    } else if (type === 'PICKLIST') {
+        text = labelOf(value);
+    } else if (type === 'MULTIPICKLIST') {
+        text = String(value).split(';').map(labelOf).join('; ');
+    } else if (INPUT_TYPES[type] === 'number') {
+        kind = 'number';
+    } else if (type === 'DATE' || type === 'DATETIME' || type === 'TIME' || type === 'EMAIL' || type === 'PHONE' || type === 'URL') {
+        kind = type.toLowerCase();
+    } else if (type === 'TEXTAREA') {
+        kind = 'longtext';
+    }
+    return {
+        text,
+        numberStyle: NUMBER_STYLES[type] || 'decimal',
+        isCheckbox: kind === 'checkbox',
+        isPicker: kind === 'picker',
+        isNumber: kind === 'number',
+        isDate: kind === 'date',
+        isDateTime: kind === 'datetime',
+        isTime: kind === 'time',
+        isEmail: kind === 'email',
+        isPhone: kind === 'phone',
+        isUrl: kind === 'url',
+        isLongText: kind === 'longtext'
+    };
+}
+
+function drawable(part, index, changes, made, picked, picking, typeValues, reading) {
     const type = part.dataType;
     const isField = part.kind === 'FIELD';
     // What the user typed stays on screen while a recompute is in flight.
@@ -399,6 +554,7 @@ function drawable(part, index, changes, made, picked, picking, typeValues) {
     const isCheckbox = isField && type === 'BOOLEAN';
     const isMade = isLookup && part.name in made;
     const isPicked = isLookup && !isMade && part.name in picked;
+    const options = isPicklist || isMultiPicklist ? optionsFor(part, value, typeValues) : part.options || [];
     return {
         key: `${index}-${part.name || part.kind}`,
         cellClass: `slds-col slds-size_1-of-1 slds-medium-size_${part.width}-of-12 slds-p-bottom_small`,
@@ -422,8 +578,11 @@ function drawable(part, index, changes, made, picked, picking, typeValues) {
         createLabel: part.createLabel,
         canPick: isLookup && !!part.pickBlueprint && !part.readOnly,
         isPicking: isLookup && picking === part.name,
-        options: isPicklist || isMultiPicklist ? optionsFor(part, value, typeValues) : part.options || [],
+        options,
         kind: type,
+        // A reader is shown the value, not a control.
+        isRead: reading && isField,
+        read: reading && isField ? readOf(part, type, value, options, isLookup) : undefined,
         inputType: INPUT_TYPES[type] || 'text',
         formatter: FORMATTERS[type],
         step: STEPS[type],

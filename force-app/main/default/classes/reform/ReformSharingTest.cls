@@ -103,7 +103,14 @@ private class ReformSharingTest {
       Assert.areEqual(1, listed.total);
       Assert.areEqual('Theirs', listed.rows[0].get('Name'));
       Assert.isNull(refusal(engine, 'show', theirs.Id), 'it opens');
+      Assert.isFalse(engine.form(new Map<String, Object>{ 'Id' => theirs.Id }, false).canEdit, 'and says it cannot be saved');
       Assert.areEqual('You cannot edit this Reform Private Sample', refusal(engine, 'save', theirs.Id));
+      try {
+        engine.form(new Map<String, Object>{ 'Id' => theirs.Id, 'Name' => 'Theirs' }, true);
+        Assert.fail('a save that would change nothing is still refused');
+      } catch (ReformEngine.ReformException refused) {
+        Assert.areEqual('You cannot edit this Reform Private Sample', refused.getMessage());
+      }
       Assert.areEqual('You cannot delete this Reform Private Sample', refusal(engine, 'remove', theirs.Id));
     }
 
@@ -117,6 +124,7 @@ private class ReformSharingTest {
 
     System.runAs(colleague) {
       ReformEngine engine = engine();
+      Assert.isTrue(engine.form(new Map<String, Object>{ 'Id' => theirs.Id }, false).canEdit, 'the form says it can be saved');
       Assert.isNull(refusal(engine, 'save', theirs.Id), 'it saves');
       Assert.areEqual('You cannot delete this Reform Private Sample', refusal(engine, 'remove', theirs.Id));
     }

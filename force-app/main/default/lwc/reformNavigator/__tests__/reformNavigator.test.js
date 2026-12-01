@@ -3,6 +3,7 @@ import ReformNavigator from 'c/reformNavigator';
 import loadStructure from '@salesforce/apex/ReformApi.structure';
 import listPage from '@salesforce/apex/ReformApi.table';
 import computeForm from '@salesforce/apex/ReformApi.form';
+import computeNamedForm from '@salesforce/apex/ReformApi.formWithNames';
 import lensAllowed from '@salesforce/apex/ReformApi.lensAllowed';
 import recordAccess from '@salesforce/apex/ReformApi.recordAccess';
 import runAction from '@salesforce/apex/ReformApi.runAction';
@@ -11,6 +12,7 @@ import LightningConfirm from 'lightning/confirm';
 jest.mock('@salesforce/apex/ReformApi.structure', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.table', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.form', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.formWithNames', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.remove', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.lensAllowed', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.recordAccess', () => ({ default: jest.fn() }), { virtual: true });
@@ -134,6 +136,8 @@ describe('c-reform-navigator', () => {
         loadStructure.mockResolvedValue(JSON.stringify(STRUCTURE));
         listPage.mockImplementation(table);
         computeForm.mockResolvedValue({ label: 'Record', recordId: null, problems: [], parts: [] });
+        // The record here is shown as values first, and that form is asked for with names.
+        computeNamedForm.mockResolvedValue({ label: 'Record', recordId: null, problems: [], parts: [] });
         lensAllowed.mockResolvedValue(false);
         recordAccess.mockResolvedValue({});
     });
@@ -165,6 +169,7 @@ describe('c-reform-navigator', () => {
         expect(reads()[0].blueprint).toEqual({ name: 'units', columns: [{ name: 'ParentBranchUnitId' }], filters: ["Id = 'U2'"] });
         expect(form(element).recordId).toBe('U2');
         expect(form(element).blueprint).toEqual({ name: 'units' });
+        expect(form(element).viewFirst).toBe(true);
 
         // Units under units: the same edge goes up to the parent unit and down to the units under it.
         const ups = upLists(element);

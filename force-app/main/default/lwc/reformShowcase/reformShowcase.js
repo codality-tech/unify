@@ -66,10 +66,74 @@ const SAMPLES = [
             ],
             filters: ['IsClosed = false']
         }
+    },
+    {
+        label: 'Navigator',
+        value: 'navigator',
+        note: 'Accounts with their contacts and deals, on one screen. Open a row to go there and use the trail to come back. A record is shown as values until you press Edit.',
+        // A structure given whole: places (nodes) and the lookups between them (edges).
+        structure: {
+            start: 'account',
+            nodes: {
+                account: {
+                    label: 'Account',
+                    blueprint: {
+                        sobjectName: 'Account',
+                        elements: [
+                            { width: 8, field: { name: 'Name' } },
+                            { width: 4, field: { name: 'Type' } },
+                            { width: 6, field: { name: 'Industry' } },
+                            { width: 6, field: { name: 'AnnualRevenue' } },
+                            { width: 6, field: { name: 'Phone' } },
+                            { width: 6, field: { name: 'Website' } },
+                            { field: { name: 'ParentId' } },
+                            { field: { name: 'Description' } }
+                        ],
+                        columns: [{ name: 'Name' }, { name: 'Type' }, { name: 'Industry' }]
+                    }
+                },
+                contact: {
+                    label: 'Contact',
+                    blueprint: {
+                        sobjectName: 'Contact',
+                        elements: [
+                            { width: 6, field: { name: 'FirstName' } },
+                            { width: 6, field: { name: 'LastName' } },
+                            { width: 6, field: { name: 'Title' } },
+                            { width: 6, field: { name: 'Email' } },
+                            { width: 6, field: { name: 'Birthdate' } },
+                            { width: 6, field: { name: 'AccountId' } }
+                        ],
+                        columns: [{ name: 'Name' }, { name: 'Title' }, { name: 'Email' }]
+                    }
+                },
+                deal: {
+                    label: 'Deal',
+                    blueprint: {
+                        sobjectName: 'Opportunity',
+                        label: 'Deal',
+                        pluralLabel: 'Deals',
+                        elements: [
+                            { field: { name: 'Name' } },
+                            { width: 4, field: { name: 'StageName', defaultValue: 'Prospecting' } },
+                            { width: 4, field: { name: 'CloseDate' } },
+                            { width: 4, field: { name: 'Amount' } },
+                            { field: { name: 'AccountId' } }
+                        ],
+                        columns: [{ name: 'Name' }, { name: 'StageName' }, { name: 'Amount' }, { name: 'CloseDate' }]
+                    }
+                }
+            },
+            edges: [
+                { parent: 'account', child: 'account', field: 'ParentId', label: 'Accounts under it' },
+                { parent: 'account', child: 'contact', field: 'AccountId', label: 'Contacts' },
+                { parent: 'account', child: 'deal', field: 'AccountId', label: 'Deals' }
+            ]
+        }
     }
 ];
 
-/** A few blueprints to try Reform with. */
+/** A few blueprints to try Reform with, and a structure for the navigator. */
 export default class ReformShowcase extends LightningElement {
     chosen = SAMPLES[0].value;
 

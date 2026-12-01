@@ -57,13 +57,24 @@ public with sharing class ReformEngine {
    * save, the record is written first and the form is the saved record's.
    */
   public ReformView.Form form(Map<String, Object> sent, Boolean save) {
+    return form(sent, save, false);
+  }
+
+  /**
+   * The same, and with names, each lookup's record is named (ReformView.Part.valueName): for a
+   * component that shows the record as plain values, where a lookup's Id says nothing.
+   */
+  public ReformView.Form form(Map<String, Object> sent, Boolean save, Boolean names) {
     Map<SObjectField, Map<String, Object>> toMake = new Map<SObjectField, Map<String, Object>>();
     Map<String, Object> given = accepted(withoutRecordsToMake(sent, toMake));
     SObject offered = model.spawnRecord(given);
     Boolean editing = offered.Id != null;
     SObject working = offered;
+    // The record as it is stored, kept apart from what the user changed: what a save is measured against.
+    SObject asStored;
     if (editing) {
       working = stored(offered.Id);
+      asStored = working.clone(true, true, true, true);
       for (String fieldName : given.keySet()) {
         // A field set once, when the record is made (a junction row's parent), cannot even be put
         // on a stored record in memory: the platform throws "not editable".
@@ -75,12 +86,12 @@ public with sharing class ReformEngine {
     settle(working, editing, given.keySet());
     attachParents(working);
     if (save == true) {
-      Id savedId = toMake.isEmpty() ? write(working, editing, given.keySet()) : writeWithMade(working, editing, given.keySet(), toMake);
-      ReformView.Form afterSave = form(new Map<String, Object>{ 'Id' => savedId }, false);
+      Id savedId = toMake.isEmpty() ? write(working, editing, given.keySet(), asStored) : writeWithMade(working, editing, given.keySet(), toMake);
+      ReformView.Form afterSave = form(new Map<String, Object>{ 'Id' => savedId }, false, names);
       afterSave.saved = true;
       return afterSave;
     }
-    return view(working, editing);
+    return view(working, editing, names == true);
   }
 
   /** Writes a new record from the values a component holds, as a form's save would. Returns its Id. */
@@ -90,7 +101,7 @@ public with sharing class ReformEngine {
     SObject working = model.spawnRecord(given);
     settle(working, false, given.keySet());
     attachParents(working);
-    return write(working, false, given.keySet());
+    return write(working, false, given.keySet(), null);
   }
 
   // The sent values without the records to make from lookups, which are put in toMake. A record to
@@ -134,7 +145,8 @@ public with sharing class ReformEngine {
         touched.add(part.describe.getName());
       }
       attachParents(working);
-      return write(working, editing, touched);
+      // A record was made for this one, so there is something to write whatever else changed.
+      return write(working, editing, touched, null);
     } catch (Exception refused) {
       Database.rollback(before);
       throw refused;
@@ -287,20 +299,32 @@ public with sharing class ReformEngine {
     return allowed;
   }
 
+  // Whether the object's permissions and the blueprint let the user save here at all. The save
+  // refuses by this and by sharing, and the form says whether it can be saved by the same two
+  // (mayBeSaved), so a button and the save behind it cannot disagree.
+  private Boolean savesHere(Boolean editing) {
+    DescribeSObjectResult described = model.describe();
+    return editing ? described.isUpdateable() && plan.definition.updateable != false : described.isCreateable() && plan.definition.createable != false;
+  }
+
+  private Boolean mayBeSaved(SObject working, Boolean editing) {
+    return savesHere(editing) && (!editing || access(working.Id).HasEditAccess);
+  }
+
   // Checks the user's permissions and the blueprint's required fields, then writes only the fields
   // the blueprint names and the user may write. Returns the record's Id.
-  private Id write(SObject working, Boolean editing, Set<String> given) {
-    DescribeSObjectResult described = model.describe();
-    Boolean allowed = editing
-      ? described.isUpdateable() && plan.definition.updateable != false
-      : described.isCreateable() && plan.definition.createable != false;
-    if (!allowed) {
+  //
+  // With the record as stored, a save that would change nothing writes nothing: no trigger runs and
+  // the record's last-modified stamp stays. The checks still run first.
+  private Id write(SObject working, Boolean editing, Set<String> given, SObject asStored) {
+    if (!savesHere(editing)) {
       throw new ReformException('You cannot ' + (editing ? 'edit' : 'create') + ' ' + plan.pluralLabel + ' here');
     }
     if (editing && !access(working.Id).HasEditAccess) {
       throw new ReformException('You cannot edit this ' + plan.label);
     }
     List<String> missing = new List<String>();
+    Boolean changes = !editing || asStored == null;
     SObject outgoing = editing ? model.token().newSObject(working.Id) : model.token().newSObject();
     for (ReformPlan.Part part : plan.parts) {
       if (part.kind != ReformPlan.Kind.FIELD || !part.usable()) {
@@ -315,10 +339,15 @@ public with sharing class ReformEngine {
       Boolean touched = part.isFixed || given.contains(part.describe.getName()) || (!editing && !empty);
       if (writable && touched) {
         outgoing.put(part.field, value);
+        // A field the user cannot read is taken to differ: there is nothing to measure it against.
+        changes = changes || !part.describe.isAccessible() || differs(asStored.get(part.field), value);
       }
     }
     if (!missing.isEmpty()) {
       throw new ReformException('Required: ' + String.join(missing, ', '));
+    }
+    if (!changes) {
+      return working.Id;
     }
     // A new record is saved under the record type whose picklist values its form offered, unless the
     // user chose one on the form. The blueprint's record type wins over both, as its table lists only that.
@@ -331,6 +360,15 @@ public with sharing class ReformEngine {
     }
     Unify.s.work().withSharing(true).track(outgoing).apply();
     return outgoing.Id;
+  }
+
+  // Whether a value to be written is another value than the one stored. Text is compared letter
+  // for letter: Apex's == takes alpha and Alpha for the same, and a change of case is a change.
+  private static Boolean differs(Object stored, Object sent) {
+    if (stored instanceof String && sent instanceof String) {
+      return !((String) stored).equals((String) sent);
+    }
+    return stored != sent;
   }
 
   // What sharing lets the user do with one record. Object permissions are checked separately.
@@ -349,15 +387,17 @@ public with sharing class ReformEngine {
     return found[0];
   }
 
-  private ReformView.Form view(SObject working, Boolean editing) {
+  private ReformView.Form view(SObject working, Boolean editing, Boolean names) {
     ReformView.Form shown = new ReformView.Form();
     shown.objectName = model.name();
     shown.label = plan.label;
     shown.recordId = working.Id;
     shown.recordTypeId = recordTypeOf(working);
     shown.saved = false;
+    shown.canEdit = mayBeSaved(working, editing);
     shown.problems = plan.problems.clone();
     shown.parts = new List<ReformView.Part>();
+    Map<Id, String> nameById = names ? namesOf(working, editing) : new Map<Id, String>();
     for (ReformPlan.Part part : plan.parts) {
       ReformView.Part drawn = new ReformView.Part();
       drawn.kind = part.kind.name();
@@ -380,6 +420,7 @@ public with sharing class ReformEngine {
           drawn.options = choices(described);
         } else if (shape == Schema.DisplayType.REFERENCE && !described.getReferenceTo().isEmpty()) {
           drawn.lookupTo = String.valueOf(part.lookupTo ?? described.getReferenceTo()[0]);
+          drawn.valueName = drawn.value == null ? null : nameById.get((Id) drawn.value);
           if (part.creates != null && !drawn.readOnly && part.creates.model.describe().isCreateable()) {
             drawn.createBlueprint = part.creates.definition.name;
             drawn.createLabel = 'New ' + part.creates.label;
@@ -394,6 +435,65 @@ public with sharing class ReformEngine {
       shown.parts.add(drawn);
     }
     return shown;
+  }
+
+  // The name of the record each lookup holds, read as the user: one query for each object the
+  // lookups point at. A record the user cannot see has none, and neither has an object with no name.
+  private Map<Id, String> namesOf(SObject working, Boolean editing) {
+    Map<SObjectType, Set<Id>> idsByType = new Map<SObjectType, Set<Id>>();
+    for (ReformPlan.Part part : plan.parts) {
+      if (part.kind != ReformPlan.Kind.FIELD || !part.usable() || part.describe.getType() != Schema.DisplayType.REFERENCE) {
+        continue;
+      }
+      Id held = part.describe.isAccessible() || !editing ? (Id) working.get(part.field) : null;
+      if (held == null) {
+        continue;
+      }
+      SObjectType target = held.getSObjectType();
+      if (!idsByType.containsKey(target)) {
+        idsByType.put(target, new Set<Id>());
+      }
+      idsByType.get(target).add(held);
+    }
+    Map<Id, String> nameById = new Map<Id, String>();
+    for (SObjectType target : idsByType.keySet()) {
+      SObjectField nameField = nameFieldOf(target);
+      if (nameField == null || !target.getDescribe().isAccessible() || !nameField.getDescribe().isAccessible()) {
+        continue;
+      }
+      inj.IQuery named = Unify.s.model(target).query();
+      named.fields().add(new Set<SObjectField>{ nameField });
+      named.addCondition(Unify.s.condId(idsByType.get(target)));
+      for (SObject found : named.withSharing(true).run()) {
+        Object name = found.get(nameField);
+        if (name != null) {
+          nameById.put(found.Id, String.valueOf(name));
+        }
+      }
+    }
+    return nameById;
+  }
+
+  private static Map<SObjectType, SObjectField> nameFields = new Map<SObjectType, SObjectField>();
+
+  // The field an object is called by: Name on most, and where there is none, the one describe marks
+  // (a case's number, a task's subject).
+  private static SObjectField nameFieldOf(SObjectType target) {
+    if (!nameFields.containsKey(target)) {
+      Map<String, SObjectField> fields = target.getDescribe().fields.getMap();
+      SObjectField found = fields.get('Name');
+      if (found == null || !found.getDescribe().isNameField()) {
+        found = null;
+        for (SObjectField each : fields.values()) {
+          if (each.getDescribe().isNameField()) {
+            found = each;
+            break;
+          }
+        }
+      }
+      nameFields.put(target, found);
+    }
+    return nameFields.get(target);
   }
 
   // The object's record type field, or null when it has no record types.

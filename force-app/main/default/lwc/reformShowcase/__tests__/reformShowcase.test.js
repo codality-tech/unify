@@ -5,6 +5,11 @@ import listPage from '@salesforce/apex/ReformApi.table';
 jest.mock('@salesforce/apex/ReformApi.table', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.form', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.remove', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.formWithNames', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.structure', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.lensAllowed', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.recordAccess', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.runAction', () => ({ default: jest.fn() }), { virtual: true });
 
 async function flush() {
     for (let turn = 0; turn < 8; turn++) {
@@ -32,7 +37,7 @@ describe('c-reform-showcase', () => {
         const chooser = element.shadowRoot.querySelector('lightning-radio-group');
         const firstPanel = element.shadowRoot.querySelector('c-reform-panel');
 
-        expect(chooser.options.map((option) => option.value)).toEqual(['accounts', 'contacts', 'deals']);
+        expect(chooser.options.map((option) => option.value)).toEqual(['accounts', 'contacts', 'deals', 'navigator']);
         expect(firstPanel.blueprint.sobjectName).toBe('Account');
         expect(listPage.mock.calls[0][0]).toMatchObject({ pageSize: 5, skip: 0 });
 
@@ -44,5 +49,21 @@ describe('c-reform-showcase', () => {
         expect(panels[0]).not.toBe(firstPanel);
         expect(panels[0].blueprint.sobjectName).toBe('Opportunity');
         expect(listPage.mock.calls[1][0].blueprint.filters).toEqual(['IsClosed = false']);
+    });
+
+    it('shows the navigator with a structure given whole, starting at its list of accounts', async () => {
+        const element = createElement('c-reform-showcase', { is: ReformShowcase });
+        document.body.appendChild(element);
+        await flush();
+
+        element.shadowRoot.querySelector('lightning-radio-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'navigator' } }));
+        await flush();
+
+        expect(element.shadowRoot.querySelector('c-reform-panel')).toBeNull();
+        const navigator = element.shadowRoot.querySelector('c-reform-navigator');
+        expect(navigator.structure.start).toBe('account');
+        expect(Object.keys(navigator.structure.nodes)).toEqual(['account', 'contact', 'deal']);
+        expect(navigator.structure.edges.map((edge) => `${edge.child} under ${edge.parent}`)).toEqual(['account under account', 'contact under account', 'deal under account']);
+        expect(listPage.mock.calls[1][0].blueprint.sobjectName).toBe('Account');
     });
 });

@@ -13,6 +13,20 @@ public with sharing class ReformApi {
     }
   }
 
+  /**
+   * The same form with each lookup's record named, for a component that shows a record as plain
+   * values before it is edited: there a lookup's Id says nothing. One more query for each object
+   * the lookups point at, so only that component asks for it.
+   */
+  @AuraEnabled
+  public static ReformView.Form formWithNames(Map<String, Object> blueprint, Map<String, Object> values, Boolean save) {
+    try {
+      return engineFor(blueprint).form(values, save, true);
+    } catch (Exception failed) {
+      throw surfaced(failed);
+    }
+  }
+
   /** A page of the records the blueprint lists, narrowed by a search term when one is given. */
   @AuraEnabled
   public static ReformView.Table table(Map<String, Object> blueprint, Integer pageSize, Integer skip, String search) {

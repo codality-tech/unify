@@ -12,7 +12,8 @@ import { read, fill, nameColumnFor, copied } from './structure';
 /**
  * A whole data model on one screen, drawn from a structure of Reform blueprints (see structure.js).
  *
- * It shows one place at a time: a record of one node, with its form; above it the records it
+ * It shows one place at a time: a record of one node, as plain values with an Edit button that opens
+ * its form (where the person may change it); above it the records it
  * belongs to (its parents, one per edge up); beside it the records that belong to it (a list per
  * edge down, with New and Edit as the child's blueprint allows). Opening any of those moves here,
  * on this screen, and the trail at the top goes back to any step. With no record yet (an app

@@ -1,10 +1,12 @@
 import { createElement } from 'lwc';
 import ReformEntry from 'c/reformEntry';
 import computeForm from '@salesforce/apex/ReformApi.form';
+import computeNamedForm from '@salesforce/apex/ReformApi.formWithNames';
 import listPage from '@salesforce/apex/ReformApi.table';
 import { getPicklistValuesByRecordType } from 'lightning/uiObjectInfoApi';
 
 jest.mock('@salesforce/apex/ReformApi.form', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ReformApi.formWithNames', () => ({ default: jest.fn() }), { virtual: true });
 // The table a lookup's record is chosen from is Reform's own list.
 jest.mock('@salesforce/apex/ReformApi.table', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ReformApi.remove', () => ({ default: jest.fn() }), { virtual: true });
@@ -520,5 +522,227 @@ describe('c-reform-entry', () => {
         await flush();
 
         expect(inputFor(element, 'StageName').options).toEqual([{ label: 'Prospecting', value: 'Prospecting' }]);
+    });
+    describe('a stored record', () => {
+        // A deal as the server holds it.
+        const stored = (overrides = {}) =>
+            view({
+                recordId: DEAL_ID,
+                canEdit: true,
+                parts: [
+                    part({ name: 'Name', label: 'Name', dataType: 'STRING', value: 'Acme deal', required: true }),
+                    part({ name: 'Amount', label: 'Amount', dataType: 'CURRENCY', value: 100, reactive: true }),
+                    part({ name: 'Tags__c', label: 'Tags', dataType: 'MULTIPICKLIST', value: 'Hot;New', options: [{ label: 'Hot', value: 'Hot' }, { label: 'New', value: 'New' }] }),
+                    part({ name: 'IsPrivate', label: 'Private', dataType: 'BOOLEAN', value: false }),
+                    part({ name: 'Description', label: 'Description', dataType: 'TEXTAREA', value: null })
+                ],
+                ...overrides
+            });
+        const save = (element) => element.shadowRoot.querySelector('[data-id="save"]');
+
+        beforeEach(() => {
+            computeForm.mockResolvedValue(stored());
+        });
+
+        it('keeps Save back until a value differs from what is stored', async () => {
+            const element = await mount({ recordId: DEAL_ID });
+            expect(save(element).disabled).toBe(true);
+
+            change(inputFor(element, 'Name'), { value: 'Acme deal' });
+            change(inputFor(element, 'Amount'), { value: '100' });
+            change(inputFor(element, 'Tags__c'), { value: ['New', 'Hot'] });
+            change(inputFor(element, 'Description'), { value: '' });
+            await flush();
+            expect(save(element).disabled).toBe(true);
+
+            change(inputFor(element, 'Name'), { value: 'acme deal' });
+            await flush();
+            expect(save(element).disabled).toBe(false);
+
+            change(inputFor(element, 'Name'), { value: 'Acme deal' });
+            await flush();
+            expect(save(element).disabled).toBe(true);
+        });
+
+        it('does not save while Save is held back', async () => {
+            const element = await mount({ recordId: DEAL_ID });
+            save(element).click();
+            await flush();
+            expect(computeForm).toHaveBeenCalledTimes(1);
+        });
+
+        it('sends only what differs, and keeps on screen what was typed', async () => {
+            const element = await mount({ recordId: DEAL_ID });
+            const isPrivate = inputFor(element, 'IsPrivate');
+
+            change(inputFor(element, 'Name'), { value: 'Renamed' });
+            change(inputFor(element, 'Name'), { value: 'Acme deal' });
+            isPrivate.checked = true;
+            change(isPrivate, {});
+            await flush();
+            expect(inputFor(element, 'Name').value).toBe('Acme deal');
+
+            save(element).click();
+            await flush();
+            expect(computeForm).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, values: { IsPrivate: true, Id: DEAL_ID }, save: true });
+        });
+
+        it('measures against what is stored, not against what a recompute sent back', async () => {
+            jest.useFakeTimers();
+            const element = await mount({ recordId: DEAL_ID });
+
+            // The amount is reactive: the server answers with the form as it would be at 250.
+            computeForm.mockResolvedValue(stored({ parts: stored().parts.map((each) => (each.name === 'Amount' ? { ...each, value: 250 } : each)) }));
+            change(inputFor(element, 'Amount'), { value: '250' });
+            jest.advanceTimersByTime(400);
+            await flush();
+            expect(computeForm).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, values: { Amount: 250, Id: DEAL_ID }, save: false });
+            expect(save(element).disabled).toBe(false);
+
+            // Typed back to what is stored: nothing differs, and nothing is sent.
+            computeForm.mockResolvedValue(stored());
+            change(inputFor(element, 'Amount'), { value: '100' });
+            jest.advanceTimersByTime(400);
+            await flush();
+            expect(computeForm).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, values: { Id: DEAL_ID }, save: false });
+            expect(save(element).disabled).toBe(true);
+        });
+
+        it("leaves a new record's Save alone", async () => {
+            computeForm.mockResolvedValue(view());
+            const element = await mount();
+            expect(save(element).disabled).toBe(false);
+        });
+    });
+
+    describe('shown as values first', () => {
+        const ACCOUNT_ID = '001000000000001AAA';
+        const stored = (overrides = {}) =>
+            view({
+                recordId: DEAL_ID,
+                canEdit: true,
+                parts: [
+                    part({ name: 'Name', label: 'Name', dataType: 'STRING', value: 'Acme deal', required: true }),
+                    part({ name: 'Amount', label: 'Amount', dataType: 'CURRENCY', value: 100 }),
+                    part({ name: 'StageName', label: 'Stage', dataType: 'PICKLIST', value: 'won', options: [{ label: 'Closed Won', value: 'won' }] }),
+                    part({ name: 'Tags__c', label: 'Tags', dataType: 'MULTIPICKLIST', value: 'hot;new', options: [{ label: 'Hot', value: 'hot' }, { label: 'New', value: 'new' }] }),
+                    part({ name: 'AccountId', label: 'Account', dataType: 'REFERENCE', lookupTo: 'Account', value: ACCOUNT_ID, valueName: 'Acme' }),
+                    part({ name: 'IsPrivate', label: 'Private', dataType: 'BOOLEAN', value: true }),
+                    part({ name: 'CloseDate', label: 'Close Date', dataType: 'DATE', value: '2030-01-31' }),
+                    part({ name: 'Description', label: 'Description', dataType: 'TEXTAREA', value: null }),
+                    part({ kind: 'HEADING', content: 'About the deal' })
+                ],
+                ...overrides
+            });
+        const read = (element, field) => element.shadowRoot.querySelector(`[data-id="read"][data-field="${field}"]`);
+        const textOf = (element, field) => read(element, field).querySelector('[data-id="read-text"]').textContent;
+        const button = (element, id) => element.shadowRoot.querySelector(`[data-id="${id}"]`);
+
+        beforeEach(() => {
+            computeNamedForm.mockResolvedValue(stored());
+        });
+
+        it('shows a stored record as plain values under its label, each lookup by its name', async () => {
+            const element = await mount({ recordId: DEAL_ID, viewFirst: true });
+
+            expect(computeNamedForm).toHaveBeenCalledWith({ blueprint: BLUEPRINT, values: { Id: DEAL_ID }, save: false });
+            expect(computeForm).not.toHaveBeenCalled();
+            expect(button(element, 'title').textContent).toBe('Deal');
+            expect(textOf(element, 'Name')).toBe('Acme deal');
+            expect(textOf(element, 'StageName')).toBe('Closed Won');
+            expect(textOf(element, 'Tags__c')).toBe('Hot; New');
+            expect(textOf(element, 'AccountId')).toBe('Acme');
+            expect(textOf(element, 'Description')).toBe('');
+            expect(read(element, 'Amount').querySelector('lightning-formatted-number').value).toBe(100);
+            expect(read(element, 'Amount').querySelector('lightning-formatted-number').formatStyle).toBe('currency');
+            expect(read(element, 'CloseDate').querySelector('lightning-formatted-date-time').value).toBe('2030-01-31');
+            const isPrivate = read(element, 'IsPrivate').querySelector('lightning-input');
+            expect(isPrivate.checked).toBe(true);
+            expect(isPrivate.disabled).toBe(true);
+            expect(element.shadowRoot.querySelector('[data-id="heading"]').textContent).toBe('About the deal');
+
+            expect(element.shadowRoot.querySelectorAll('lightning-combobox, lightning-record-picker, lightning-textarea, lightning-dual-listbox').length).toBe(0);
+            expect(button(element, 'save')).toBeNull();
+            expect(button(element, 'cancel')).toBeNull();
+            expect(button(element, 'edit')).not.toBeNull();
+        });
+
+        it('offers no Edit where the server says the record cannot be saved', async () => {
+            computeNamedForm.mockResolvedValue(stored({ canEdit: false }));
+            const element = await mount({ recordId: DEAL_ID, viewFirst: true });
+            expect(button(element, 'edit')).toBeNull();
+            expect(textOf(element, 'Name')).toBe('Acme deal');
+        });
+
+        it('shows a lookup the server could not name in a picker that cannot be changed', async () => {
+            computeNamedForm.mockResolvedValue(stored({ parts: [part({ name: 'AccountId', label: 'Account', dataType: 'REFERENCE', lookupTo: 'Account', value: ACCOUNT_ID })] }));
+            const element = await mount({ recordId: DEAL_ID, viewFirst: true });
+
+            const picker = read(element, 'AccountId').querySelector('lightning-record-picker');
+            expect(picker.value).toBe(ACCOUNT_ID);
+            expect(picker.disabled).toBe(true);
+        });
+
+        it('opens the form on Edit, and goes back to the stored values on Cancel', async () => {
+            const element = await mount({ recordId: DEAL_ID, viewFirst: true });
+            const cancelled = jest.fn();
+            element.addEventListener('cancel', cancelled);
+
+            button(element, 'edit').click();
+            await flush();
+            expect(button(element, 'title').textContent).toBe('Edit Deal');
+            expect(inputFor(element, 'Name').tagName).toBe('LIGHTNING-INPUT');
+            expect(button(element, 'edit')).toBeNull();
+            expect(button(element, 'save').disabled).toBe(true);
+
+            change(inputFor(element, 'Name'), { value: 'Renamed' });
+            await flush();
+            expect(button(element, 'save').disabled).toBe(false);
+
+            button(element, 'cancel').click();
+            await flush();
+            expect(cancelled).toHaveBeenCalledTimes(1);
+            expect(button(element, 'title').textContent).toBe('Deal');
+            expect(textOf(element, 'Name')).toBe('Acme deal');
+            // What was typed is forgotten, and the form is asked for again as it is stored.
+            expect(computeNamedForm).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, values: { Id: DEAL_ID }, save: false });
+        });
+
+        it('goes back to the values after a save', async () => {
+            const element = await mount({ recordId: DEAL_ID, viewFirst: true });
+            button(element, 'edit').click();
+            await flush();
+            change(inputFor(element, 'Name'), { value: 'Renamed' });
+            await flush();
+
+            computeNamedForm.mockResolvedValue(stored({ saved: true, parts: stored().parts.map((each) => (each.name === 'Name' ? { ...each, value: 'Renamed' } : each)) }));
+            button(element, 'save').click();
+            await flush();
+
+            expect(computeNamedForm).toHaveBeenLastCalledWith({ blueprint: BLUEPRINT, values: { Name: 'Renamed', Id: DEAL_ID }, save: true });
+            expect(button(element, 'title').textContent).toBe('Deal');
+            expect(textOf(element, 'Name')).toBe('Renamed');
+            expect(button(element, 'edit')).not.toBeNull();
+        });
+
+        it("opens a new record's form at once", async () => {
+            computeNamedForm.mockResolvedValue(view({ canEdit: true }));
+            const element = await mount({ viewFirst: true });
+            expect(button(element, 'title').textContent).toBe('New Deal');
+            expect(inputFor(element, 'Name').tagName).toBe('LIGHTNING-INPUT');
+            expect(button(element, 'edit')).toBeNull();
+            expect(button(element, 'save').disabled).toBe(false);
+        });
+
+        it('shows the next record as values, whatever was open before', async () => {
+            const element = await mount({ recordId: DEAL_ID, viewFirst: true });
+            button(element, 'edit').click();
+            await flush();
+
+            element.recordId = '006000000000002AAA';
+            await flush();
+            expect(button(element, 'title').textContent).toBe('Deal');
+            expect(button(element, 'save')).toBeNull();
+        });
     });
 });

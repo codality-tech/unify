@@ -487,6 +487,89 @@ private class ReformEngineTest {
     Assert.areEqual('Ada', [SELECT LastName FROM Contact WHERE Id = :existing.Id].LastName);
   }
 
+  // A save writes only when something would change: measured by the statements it costs, so that
+  // neither a trigger nor a last-modified stamp is at stake.
+  @IsTest
+  static void aSaveThatWouldChangeNothingWritesNothing() {
+    Contact existing = new Contact(LastName = 'ada', Title = 'Engineer');
+    insert existing;
+    ReformEngine engine = engineFor('{"sobjectName":"Contact","elements":[{"field":{"name":"LastName","required":true}},{"field":{"name":"Title"}}]}');
+    Integer before = Limits.getDmlStatements();
+
+    ReformView.Form same = engine.form(new Map<String, Object>{ 'Id' => existing.Id, 'LastName' => 'ada', 'Title' => 'Engineer' }, true);
+    Assert.isTrue(same.saved, 'it answers as a save does');
+    Assert.areEqual(before, Limits.getDmlStatements(), 'what was sent is what is stored');
+
+    engine.form(new Map<String, Object>{ 'Id' => existing.Id }, true);
+    Assert.areEqual(before, Limits.getDmlStatements(), 'nothing was sent');
+
+    try {
+      engine.form(new Map<String, Object>{ 'Id' => existing.Id, 'LastName' => '', 'Title' => 'Engineer' }, true);
+      Assert.fail('a required field left empty is refused before anything else');
+    } catch (ReformEngine.ReformException refused) {
+      Assert.areEqual('Required: Last Name', refused.getMessage());
+    }
+
+    engine.form(new Map<String, Object>{ 'Id' => existing.Id, 'LastName' => 'Ada' }, true);
+    Assert.isTrue(Limits.getDmlStatements() > before, 'a change of case is a change');
+    Contact stored = [SELECT LastName, Title FROM Contact WHERE Id = :existing.Id];
+    Assert.isTrue(stored.LastName.equals('Ada'), stored.LastName);
+    Assert.areEqual('Engineer', stored.Title);
+
+    Integer afterRename = Limits.getDmlStatements();
+    engine.form(new Map<String, Object>{ 'Id' => existing.Id, 'Title' => null }, true);
+    Assert.isTrue(Limits.getDmlStatements() > afterRename, 'a value emptied is a change');
+    Assert.isNull([SELECT Title FROM Contact WHERE Id = :existing.Id].Title);
+  }
+
+  // For a component that shows a record as plain values: a lookup's Id says nothing, so the form can
+  // be asked to name each lookup's record. The name is the object's own name field.
+  @IsTest
+  static void aFormAskedForNamesNamesEachLookupsRecord() {
+    Account acme = company('Acme');
+    Contact ada = new Contact(LastName = 'Ada', AccountId = acme.Id);
+    insert ada;
+    ReformEngine people = engineFor(
+      '{"sobjectName":"Contact","elements":[{"field":{"name":"LastName"}},{"field":{"name":"AccountId"}},{"field":{"name":"ReportsToId"}}]}'
+    );
+
+    ReformView.Form named = people.form(new Map<String, Object>{ 'Id' => ada.Id }, false, true);
+    Assert.areEqual('Acme', fieldPart(named, 'AccountId').valueName);
+    Assert.isNull(fieldPart(named, 'ReportsToId').valueName, 'an empty lookup has no name');
+    Assert.isNull(fieldPart(named, 'LastName').valueName, 'and neither has a field that is no lookup');
+    Assert.isNull(fieldPart(people.form(new Map<String, Object>{ 'Id' => ada.Id }, false), 'AccountId').valueName, 'only when asked');
+
+    Account other = company('Other');
+    ReformView.Form changed = people.form(new Map<String, Object>{ 'Id' => ada.Id, 'AccountId' => other.Id }, false, true);
+    Assert.areEqual('Other', fieldPart(changed, 'AccountId').valueName, 'a lookup just changed is named by what it holds now');
+
+    ReformView.Form saved = people.form(new Map<String, Object>{ 'Id' => ada.Id, 'AccountId' => other.Id }, true, true);
+    Assert.areEqual('Other', fieldPart(saved, 'AccountId').valueName, 'and the form after a save is named too');
+
+    // A case has no Name: it is called by its number.
+    Case parent = new Case(Subject = 'Parent');
+    insert parent;
+    Case child = new Case(Subject = 'Child', ParentId = parent.Id);
+    insert child;
+    ReformView.Form ofCase = engineFor('{"sobjectName":"Case","elements":[{"field":{"name":"Subject"}},{"field":{"name":"ParentId"}}]}')
+      .form(new Map<String, Object>{ 'Id' => child.Id }, false, true);
+    Assert.areEqual([SELECT CaseNumber FROM Case WHERE Id = :parent.Id].CaseNumber, fieldPart(ofCase, 'ParentId').valueName);
+  }
+
+  // The form says whether it can be saved, by what the save itself checks.
+  @IsTest
+  static void aFormSaysWhetherItCanBeSaved() {
+    Contact existing = new Contact(LastName = 'Ada');
+    insert existing;
+    ReformEngine open = engineFor('{"sobjectName":"Contact","elements":[{"field":{"name":"LastName"}}]}');
+    ReformEngine closed = engineFor('{"sobjectName":"Contact","createable":false,"updateable":false,"elements":[{"field":{"name":"LastName"}}]}');
+
+    Assert.isTrue(open.form(null, false).canEdit, 'a new record');
+    Assert.isTrue(open.form(new Map<String, Object>{ 'Id' => existing.Id }, false).canEdit, 'a stored one');
+    Assert.isFalse(closed.form(null, false).canEdit, 'the blueprint forbids creating');
+    Assert.isFalse(closed.form(new Map<String, Object>{ 'Id' => existing.Id }, false).canEdit, 'and editing');
+  }
+
   @IsTest
   static void anEngineNeedsAUsablePlan() {
     try {

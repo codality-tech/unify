@@ -8,7 +8,10 @@
         </div>
 
         <template lwc:if={view}>
-            <h2 class="slds-text-heading_small slds-m-bottom_small" data-id="title">{heading}</h2>
+            <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center slds-m-bottom_small">
+                <h2 class="slds-text-heading_small" data-id="title">{heading}</h2>
+                <lightning-button lwc:if={showEdit} label="Edit" onclick={handleEdit} data-id="edit"></lightning-button>
+            </div>
 
             <div lwc:if={hasProblems} class="slds-scoped-notification slds-theme_warning slds-m-bottom_small" role="status">
                 <p class="slds-text-title_bold">This blueprint has mistakes</p>
@@ -29,6 +32,58 @@
                             value={part.content}
                             data-id="rich-text"
                         ></lightning-formatted-rich-text>
+
+                        <div lwc:elseif={part.isRead} class="slds-form-element slds-form-element_readonly" data-id="read" data-field={part.name}>
+                            <span class="slds-form-element__label">{part.label}</span>
+                            <div class="slds-form-element__control">
+                                <div class="slds-form-element__static">
+                                    <lightning-input
+                                        lwc:if={part.read.isCheckbox}
+                                        type="checkbox"
+                                        label={part.label}
+                                        variant="label-hidden"
+                                        checked={part.checked}
+                                        disabled
+                                    ></lightning-input>
+                                    <lightning-record-picker
+                                        lwc:elseif={part.read.isPicker}
+                                        label={part.label}
+                                        variant="label-hidden"
+                                        object-api-name={part.lookupTo}
+                                        value={part.lookupValue}
+                                        disabled
+                                    ></lightning-record-picker>
+                                    <lightning-formatted-number
+                                        lwc:elseif={part.read.isNumber}
+                                        value={part.value}
+                                        format-style={part.read.numberStyle}
+                                    ></lightning-formatted-number>
+                                    <lightning-formatted-date-time
+                                        lwc:elseif={part.read.isDate}
+                                        value={part.value}
+                                        year="numeric"
+                                        month="short"
+                                        day="numeric"
+                                        time-zone="UTC"
+                                    ></lightning-formatted-date-time>
+                                    <lightning-formatted-date-time
+                                        lwc:elseif={part.read.isDateTime}
+                                        value={part.value}
+                                        year="numeric"
+                                        month="short"
+                                        day="numeric"
+                                        hour="numeric"
+                                        minute="2-digit"
+                                    ></lightning-formatted-date-time>
+                                    <lightning-formatted-time lwc:elseif={part.read.isTime} value={part.value}></lightning-formatted-time>
+                                    <lightning-formatted-email lwc:elseif={part.read.isEmail} value={part.value}></lightning-formatted-email>
+                                    <lightning-formatted-phone lwc:elseif={part.read.isPhone} value={part.value}></lightning-formatted-phone>
+                                    <lightning-formatted-url lwc:elseif={part.read.isUrl} value={part.value} target="_blank"></lightning-formatted-url>
+                                    <lightning-formatted-text lwc:elseif={part.read.isLongText} value={part.value}></lightning-formatted-text>
+                                    <span lwc:else data-id="read-text">{part.read.text}</span>
+                                </div>
+                            </div>
+                        </div>
 
                         <div lwc:elseif={part.isLookup}>
                             <template lwc:if={part.isChosen}>
@@ -173,7 +228,7 @@
                     label="Save"
                     variant="brand"
                     class="slds-m-left_x-small"
-                    disabled={busy}
+                    disabled={saveDisabled}
                     onclick={handleSave}
                     data-id="save"
                 ></lightning-button>

@@ -11,7 +11,8 @@
         <template for:each={shown} for:item="sample">
             <div key={sample.value}>
                 <p class="slds-text-color_weak slds-m-bottom_small" data-id="note">{sample.note}</p>
-                <c-reform-panel blueprint={sample.blueprint} page-size="5"></c-reform-panel>
+                <c-reform-navigator lwc:if={sample.structure} structure={sample.structure} page-size="5"></c-reform-navigator>
+                <c-reform-panel lwc:else blueprint={sample.blueprint} page-size="5"></c-reform-panel>
             </div>
         </template>
     </div>

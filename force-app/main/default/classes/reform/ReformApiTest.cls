@@ -25,6 +25,10 @@ private class ReformApiTest {
     Assert.areEqual('Lovelace', listed.rows[0].get('LastName'));
     Assert.areEqual(1, ReformApi.tableWired(contactBlueprint(), null, null, null).total);
 
+    ReformView.Form named = ReformApi.formWithNames(contactBlueprint(), new Map<String, Object>{ 'Id' => saved.recordId }, false);
+    Assert.areEqual(saved.recordId, named.recordId);
+    Assert.isTrue(named.canEdit);
+
     ReformApi.remove(contactBlueprint(), saved.recordId);
     Assert.areEqual(0, [SELECT COUNT() FROM Contact]);
   }

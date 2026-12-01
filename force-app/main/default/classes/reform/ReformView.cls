@@ -36,6 +36,12 @@ public class ReformView {
     public Boolean reactive;
     @AuraEnabled
     public Object value;
+    /**
+     * For a lookup that holds a record, when the form was asked for names: that record's name, read
+     * as the user. Null when they cannot see the record, or its object has no name.
+     */
+    @AuraEnabled
+    public String valueName;
     /** For a picklist: the active values to choose from. */
     @AuraEnabled
     public List<Choice> options;
@@ -82,6 +88,12 @@ public class ReformView {
     /** True when this view follows a save. */
     @AuraEnabled
     public Boolean saved;
+    /**
+     * Whether the user may save this form: the object's permission, the blueprint's say, and for a
+     * stored record, sharing. The save refuses by the same answer.
+     */
+    @AuraEnabled
+    public Boolean canEdit;
     @AuraEnabled
     public List<Part> parts;
     @AuraEnabled
