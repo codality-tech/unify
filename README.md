@@ -4,7 +4,7 @@ Solutions built with the Injectify framework. Each one is a working piece of an 
 
 The repository has two halves:
 
-- **`force-app/` is the Unify package** (unlocked, namespace `unif`, depending on Injectify): the four solutions, their sample objects and sample metadata, and `Unify`, the application they run on. Its current release is 0.3.0 (`Unify@0.3.0-17`, 2026-11-30), built on Injectify 0.4.0; before it came `Unify@0.2.0-1` and `Unify@0.1.0-1`. Release 0.3.0 adds, in Reform: a lookup that makes its record, an Open action on lists, a row whose parent is set once, and the `Reform` permission set a user of the components needs; the navigator, `open` columns, `lookupTo`, `columnLimit` on lists, `pick` (a lookup's record chosen from a table) and a search box on every table; actions on a navigator's records (Unify's own action and the org's own flows: see Actions on a record), the access lens, and `reformScaffold` (a structure drawn from the schema). It also adds `Shares`, and picklists narrowed to the record type; a copy keeps its record type only when the person copying may use it. The builds 0.3.0-1 to 0.3.0-16 were betas of it.
+- **`force-app/` is the Unify package** (unlocked, namespace `unif`, depending on Injectify): the four solutions, their sample objects and sample metadata, and `Unify`, the application they run on. Its current release is 0.3.0 (`Unify@0.3.0-17`, 2026-11-30), built on Injectify 0.4.0; before it came `Unify@0.2.0-1` and `Unify@0.1.0-1`. Release 0.3.0 adds, in Reform: a lookup that makes its record, an Open action on lists, a row whose parent is set once, and the `Reform` permission set a user of the components needs; the navigator, `open` columns, `lookupTo`, `columnLimit` on lists, `pick` (a lookup's record chosen from a table) and a search box on every table; actions on a navigator's records (Unify's own action and the org's own flows: see Actions on a record), the access lens, and `reformScaffold` (a structure drawn from the schema). It also adds `Shares`, and picklists narrowed to the record type; a copy keeps its record type only when the person copying may use it. The builds 0.3.0-1 to 0.3.0-16 were betas of it. After it, `Unify@0.4.0-1` (2026-12-01) is a beta of 0.4.0: it adds `showWhen` on a navigator's action and shows an Apex action's refusal in its own words (see Actions on a record).
 - **`subscriber/` is an org's own side**, deployed as source and never packaged: the org's entry point (`App`), example classes, the tests that check the framework's guides, and the demo.
 
 Code in the examples below is written as it reads in this repository, without a prefix. In an org that installs the package, the solutions' names carry it: `unif.Cloner.copy(...)`, `unif.RollupHandler`, `unif__Rollup_Rule__mdt`.
@@ -176,7 +176,8 @@ A node of a stored structure can carry `actions`: buttons on its record in the n
 
 ```json
 "account": { "blueprint": "accounts", "actions": [
-  { "label": "Submit", "type": "flow", "name": "Submit_Account", "confirm": "Send it to the custodian?" },
+  { "label": "Submit", "type": "flow", "name": "Submit_Account", "confirm": "Send it to the custodian?",
+    "showWhen": "Status__c = 'Draft'" },
   { "label": "Copy", "type": "apex", "namespace": "unif", "name": "CloneAction",
     "inputs": { "plan": "Firm" }, "openOutput": "copyId" } ] }
 ```
@@ -185,8 +186,18 @@ A node of a stored structure can carry `actions`: buttons on its record in the n
 - `recordInput` is the input that takes the record's Id (`recordId` when left out), and `inputs` are fixed values for the others. The Id is sent as text: a flow's text `recordId` refuses an Id, and an Apex `Id` input takes text.
 - `openOutput` names an output holding a record's Id, which the navigator moves to afterwards (the copy a clone made). Otherwise the place is drawn afresh, since the action may have changed the record.
 - `confirm` is a question the person answers before the action runs.
+- `showWhen` (from 0.4.0-1) is a filter over the node's records, written as a blueprint's `filters` are. The button is drawn only on a record that meets it. It is asked of the server each time the place is drawn, so a button that has done its work goes. An older Unify ignores the key and draws the button on every record.
 
 An action runs only from a **stored** structure. The page sends the structure's name, the node and the label, and `ReformActions` reads the rest from the stored record, so a page cannot ask for anything else. A structure given to the navigator whole shows no buttons, and says so. The action runs as the person, for a record they can read (anything else is refused first), with what their own access allows; a flow runs by its own settings. A failure the action reports, such as an action name that does not exist, comes back as a message rather than an error. `ReformActionsTest` runs `CloneAction` this way.
+
+**`showWhen` is a rule for the screen, not a guard.** `ReformActions` does not check it, and a flow can be run from other places than this button, so the action itself must refuse a record it should not act on. A rule the server cannot read (a field that does not exist) draws no button, and a note under the place says what the server said.
+
+**A refusal is shown in the action's own words** (from 0.4.0-1). An Apex action refuses by throwing, and Salesforce reports `An Apex error occurred: Some.RefusedException: the message`, on its own and from a flow that called the Apex. The person is shown `Submit failed: the message`. A `System` exception keeps its type, and an error in any other shape is shown as it came. Before 0.4.0-1 the whole sentence is shown. `RefusingActionTest` in `subscriber/` holds this against the platform, through a flow and without one.
+
+Clicked with 0.4.0-1 installed in a scratch org:
+- The rule, as the org's admin and as a user who is not one (a Standard User holding `unif__Reform`): the button was drawn on a record that met it and not on one that did not, and it went as soon as its flow had changed the record.
+- The refusal, as the admin only: a refusal from the org's Apex, reached through the org's flow, read `Submit to custodian failed:` and then the Apex's own message.
+- A rule the server cannot read was not clicked. The server's answer to one was read in the scratch org where Unify is source (the record still comes back, with a problem that quotes the rule), and the component's tests cover what it does with that answer.
 
 **What installed Unify can run.** Salesforce looks an action's name up from the namespace of the code that asks, so the package's code reaches less than an org's own Apex does. Checked with 0.3.0-14 installed in a scratch org, clicking each case as the org's admin:
 - Unify's own `CloneAction`, written as above with `"namespace": "unif"`, made its copy.

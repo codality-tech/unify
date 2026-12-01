@@ -20,14 +20,23 @@
  * - `openOutput` names an output that holds a record's Id, which the navigator then moves to (the
  *   copy a clone made).
  * - `confirm` is a question the person answers before it runs.
+ * - `showWhen` is the navigator's: a filter over the node's records, and the button is drawn only
+ *   on a record that meets it. It is not checked here. A flow can be run from other places than
+ *   this button, so the action itself refuses a record it should not act on.
  *
  * Only an action written in a stored structure runs: the page names the structure, the node and
  * the action's label, and the rest is read here, so a page cannot ask for anything else. It runs as
  * the person, for a record they can read, with what their own access allows (a flow by its own
  * settings).
+ *
+ * What an action refuses with is told in its own words: see plain().
  */
 public with sharing class ReformActions {
   private static final Set<String> TYPES = new Set<String>{ 'apex', 'flow' };
+
+  // What Salesforce reports when an Apex action throws, run on its own or from a flow: this
+  // sentence, the exception's type, then its message (and from a flow, a line break after it).
+  private static final Pattern APEX_ERROR = Pattern.compile('(?s)^An Apex error occurred: ((?:\\w+\\.)*\\w*Exception): (.+)$');
 
   // This code's own namespace: unif in the package, blank where Unify is source.
   @TestVisible
@@ -78,11 +87,28 @@ public with sharing class ReformActions {
     } else {
       List<String> messages = new List<String>();
       for (Invocable.Action.Error error : result.getErrors()) {
-        messages.add(error.getMessage());
+        messages.add(plain(error.getMessage()));
       }
       outcome.message = label + ' failed: ' + String.join(messages, '; ');
     }
     return outcome;
+  }
+
+  /**
+   * An action's error as the person should read it. An Apex action refuses by throwing, and
+   * Salesforce reports "An Apex error occurred: Some.RefusedException: the message", from a flow
+   * that called the Apex too: the message is what the org wrote for the person, so that is what is
+   * kept. A System exception keeps its type, which says more than its message does. Anything in
+   * another shape is left as it came, without the space at its ends.
+   */
+  @TestVisible
+  private static String plain(String message) {
+    String told = message?.trim();
+    Matcher wrapped = told == null ? null : APEX_ERROR.matcher(told);
+    if (wrapped == null || !wrapped.matches()) {
+      return told;
+    }
+    return wrapped.group(1).startsWith('System.') ? wrapped.group(1) + ': ' + wrapped.group(2) : wrapped.group(2);
   }
 
   // The action as the structure writes it, checked enough to run.

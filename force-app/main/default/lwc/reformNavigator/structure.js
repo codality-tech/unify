@@ -36,8 +36,10 @@
  *
  * A node can carry `actions`: buttons on its record that run an invocable action, Apex or a flow,
  * for that record ({ "label", "type": "apex" | "flow", "name", "namespace", "recordInput",
- * "inputs", "openOutput", "confirm" }; ReformActions on the server says what each means). They run
- * only from a stored structure, which the server reads them from.
+ * "inputs", "openOutput", "confirm", "showWhen" }; ReformActions on the server says what each
+ * means). They run only from a stored structure, which the server reads them from. `showWhen` is
+ * the navigator's own: a filter over the node's records ("Status__c = 'Draft'"), and the button is
+ * drawn only on a record that meets it.
  *
  * The nested form says the same from the first blueprint down: a blueprint holds `related` (its
  * children: { field, blueprint }) and `lookups` (its parents: { field, blueprint }), and those
@@ -258,8 +260,10 @@ function actionsOf(alias, node, problems) {
             problems.push(`${where} (${action.label}) needs a type, apex or flow, and a name`);
         } else if (usable.some((other) => other.label === action.label)) {
             problems.push(`${where}: another action is already called ${action.label}`);
+        } else if (action.showWhen !== undefined && action.showWhen !== null && (typeof action.showWhen !== 'string' || !action.showWhen.trim())) {
+            problems.push(`${where} (${action.label}): showWhen must be a filter, such as Status__c = 'Draft'`);
         } else {
-            usable.push({ label: action.label, confirm: action.confirm || undefined });
+            usable.push({ label: action.label, confirm: action.confirm || undefined, showWhen: action.showWhen ? action.showWhen.trim() : undefined });
         }
     });
     return usable;

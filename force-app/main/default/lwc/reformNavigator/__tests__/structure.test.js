@@ -118,6 +118,31 @@ describe("a node's actions", () => {
             'Node person: actions must be a list'
         ]);
     });
+
+    it('keeps a showWhen rule that is a filter, and drops an action whose rule is anything else', () => {
+        const shape = read({
+            nodes: {
+                account: {
+                    blueprint: 'accounts',
+                    actions: [
+                        { label: 'Submit', type: 'flow', name: 'Submit_Account', showWhen: " Status__c = 'Draft' " },
+                        { label: 'Close', type: 'flow', name: 'Close_Account', showWhen: { Status__c: 'Open' } },
+                        { label: 'Empty', type: 'flow', name: 'Empty_Rule', showWhen: '  ' },
+                        { label: 'Always', type: 'flow', name: 'No_Rule', showWhen: null }
+                    ]
+                }
+            }
+        });
+
+        expect(shape.nodes.account.actions).toEqual([
+            { label: 'Submit', confirm: undefined, showWhen: "Status__c = 'Draft'" },
+            { label: 'Always', confirm: undefined, showWhen: undefined }
+        ]);
+        expect(shape.problems).toEqual([
+            "Node account, action 2 (Close): showWhen must be a filter, such as Status__c = 'Draft'",
+            "Node account, action 3 (Empty): showWhen must be a filter, such as Status__c = 'Draft'"
+        ]);
+    });
 });
 
 describe('a filter that names a node on the trail', () => {

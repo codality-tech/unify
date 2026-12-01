@@ -60,7 +60,7 @@ FLAT = {'start', 'startFilter', 'nodes', 'edges'}
 NODE = {'blueprint', 'label', 'actions'}
 EDGE = {'parent', 'child', 'field', 'label', 'labelUp', 'opens', 'only', 'filter', 'createable', 'updateable', 'deleteable'}
 OPENS = {'node', 'path'}
-ACTION = {'label', 'type', 'name', 'namespace', 'recordInput', 'inputs', 'openOutput', 'confirm'}
+ACTION = {'label', 'type', 'name', 'namespace', 'recordInput', 'inputs', 'openOutput', 'confirm', 'showWhen'}
 NESTED = DEFINITION | {'related', 'lookups', 'alias', 'startFilter'}
 RELATION = (EDGE - {'parent', 'child'}) | {'blueprint'}
 
@@ -375,6 +375,8 @@ def check_actions(report, where, actions):
             report.error(here, 'needs a type, apex or flow, and a name')
         if action.get('inputs') is not None and not isinstance(action['inputs'], dict):
             report.error(here, 'inputs must be an object: { "input": value }')
+        if action.get('showWhen') is not None and (not isinstance(action['showWhen'], str) or not action['showWhen'].strip()):
+            report.error(here, "showWhen must be a filter, such as Status__c = 'Draft'")
 
 
 def from_records(records, report, where='records'):
@@ -527,13 +529,15 @@ def name_column_for(path):
 def navigator_checks(structure):
     """
     The definitions the navigator sends where a structure adds to a stored blueprint: a node's own
-    definition, an edge's list with a filter or an opens path, the start list with its filter. The Apex
-    lays each over what the org holds and saves it as a throwaway, so that Reform's trigger checks it.
+    definition, an edge's list with a filter or an opens path, the start list with its filter, and
+    the record read with an action's showWhen rule. The Apex lays each over what the org holds and
+    saves it as a throwaway, so that Reform's trigger checks it.
     """
     if not isinstance(structure, dict):
         return []
     flat = structure if 'nodes' in structure else flatten(Report(), 'structure', structure)
     nodes, inline = {}, set()
+    ruled = []
     for alias, node in (flat.get('nodes') or {}).items():
         blueprint = node if isinstance(node, str) else (node.get('blueprint') if isinstance(node, dict) else None)
         if isinstance(blueprint, str) and blueprint.strip():
@@ -541,6 +545,10 @@ def navigator_checks(structure):
         elif isinstance(blueprint, dict):
             nodes[alias] = {k: v for k, v in blueprint.items() if k not in ('related', 'lookups', 'alias')}
             inline.add(alias)
+        actions = node.get('actions') if isinstance(node, dict) else None
+        for action in actions if isinstance(actions, list) else []:
+            if alias in nodes and isinstance(action, dict) and isinstance(action.get('showWhen'), str) and action['showWhen'].strip():
+                ruled.append((alias, action.get('label'), action['showWhen'].strip()))
     identity = ('name', 'sobjectName', 'recordTypeDeveloperName', 'namingField')
 
     def bare(alias):
@@ -550,6 +558,8 @@ def navigator_checks(structure):
     start = flat.get('start') or next(iter(nodes), None)
     if isinstance(flat.get('startFilter'), str) and start in nodes:
         checks.append({'where': 'start list', 'definition': dict(bare(start), filters=[flat['startFilter']])})
+    for alias, label, rule in ruled:
+        checks.append({'where': f'node {alias} action {label} showWhen', 'definition': dict(bare(alias), filters=[rule])})
     for at, edge in enumerate(flat.get('edges') or [], 1):
         if not isinstance(edge, dict) or edge.get('parent') not in nodes or edge.get('child') not in nodes or edge.get('only') == 'up':
             continue

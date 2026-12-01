@@ -92,6 +92,27 @@ private class ReformActionsTest {
     Assert.isTrue(outcome.message.startsWith('Check failed: '), outcome.message);
   }
 
+  // The sentence is Salesforce's, seen where an Apex action threw, on its own and from a flow (which
+  // adds a line break); subscriber/RefusingActionTest holds it against the platform. Here: which
+  // shapes are cut, and that nothing else is touched.
+  @IsTest
+  static void anApexRefusalIsToldInItsOwnWords() {
+    Assert.areEqual('Acme is Open, not a draft.', ReformActions.plain('An Apex error occurred: SubmitAccountAction.RefusedException: Acme is Open, not a draft.'));
+    Assert.areEqual('Acme is Open, not a draft.', ReformActions.plain('An Apex error occurred: SubmitAccountAction.RefusedException: Acme is Open, not a draft.\n'));
+    Assert.areEqual('Not now.', ReformActions.plain('An Apex error occurred: ns.Outer.Inner.RefusedException: Not now.'));
+    Assert.areEqual('Line one\nLine two: more', ReformActions.plain('An Apex error occurred: RefusedException: Line one\nLine two: more'));
+    Assert.areEqual(
+      'System.NullPointerException: Attempt to de-reference a null object',
+      ReformActions.plain('An Apex error occurred: System.NullPointerException: Attempt to de-reference a null object'),
+      'a System exception keeps its type'
+    );
+    for (String untouched : new List<String>{ 'The flow failed: something else', 'An Apex error occurred: not a type: text', 'Before. An Apex error occurred: X.RefusedException: text', '' }) {
+      Assert.areEqual(untouched, ReformActions.plain(untouched));
+    }
+    Assert.areEqual('The flow failed: something else', ReformActions.plain(' The flow failed: something else\n'), 'only the space at its ends goes');
+    Assert.isNull(ReformActions.plain(null));
+  }
+
   @IsTest
   static void onlyAnActionTheStoredStructureWritesRuns() {
     store(new List<Object>{ new Map<String, Object>{ 'label' => 'Odd', 'type' => 'quickAction', 'name' => 'Anything' } });

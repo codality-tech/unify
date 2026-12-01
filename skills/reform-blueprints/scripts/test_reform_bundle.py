@@ -143,11 +143,14 @@ class CheckTest(unittest.TestCase):
                 {'label': 'Go', 'type': 'apex', 'name': 'Other'},
                 {'label': 'Bad', 'type': 'lwc', 'name': 'x'},
                 {'label': 'Inputs', 'type': 'apex', 'name': 'x', 'inputs': ['a'], 'confrim': 'Sure?'},
+                {'label': 'Ruled', 'type': 'flow', 'name': 'x', 'showWhen': "Type = 'Customer'"},
+                {'label': 'Misruled', 'type': 'flow', 'name': 'x', 'showWhen': {'Type': 'Customer'}},
             ]}}, 'edges': []}}]})
         one(errors, 'already called Go')
         one(errors, 'apex or flow')
         one(errors, 'inputs must be an object')
         one(errors, '"confrim"')
+        one(errors, 'showWhen must be a filter')
 
 
 class RecordsTest(unittest.TestCase):
@@ -222,6 +225,20 @@ class NavigatorCheckTest(unittest.TestCase):
                          'filled in quoted, as the navigator fills it; only the identity of the node is kept')
         self.assertNotIn('parameters', by_where['edge 2 (case under contact) list'])
         self.assertEqual('Contact.Name', by_where['edge 3 (role under case) list']['columns'][0]['name'])
+
+    def test_a_show_when_rule_is_checked_as_the_navigator_asks_it(self):
+        checks = reform_bundle.navigator_checks({'nodes': {
+            'deal': {'blueprint': 'deals', 'actions': [
+                {'label': 'Close', 'type': 'flow', 'name': 'Close_Deal', 'showWhen': " IsClosed = false "},
+                {'label': 'Copy', 'type': 'apex', 'namespace': 'unif', 'name': 'CloneAction'}]},
+            'quote': {'blueprint': {'name': 'quotes', 'label': 'Quote'}, 'actions': [
+                {'label': 'Send', 'type': 'flow', 'name': 'Send_Quote', 'showWhen': "Status = 'Draft'"}]},
+        }, 'edges': []})
+        by_where = {c['where']: c['definition'] for c in checks}
+        self.assertEqual(['node quote', 'node deal action Close showWhen', 'node quote action Send showWhen'], list(by_where))
+        self.assertEqual({'name': 'deals', 'filters': ['IsClosed = false']}, by_where['node deal action Close showWhen'])
+        self.assertEqual({'name': 'quotes', 'filters': ["Status = 'Draft'"]}, by_where['node quote action Send showWhen'],
+                         'only the identity of the node is kept, as for an edge')
 
     def test_a_quoted_reference_reaches_the_org_quoted_twice(self):
         checks = reform_bundle.navigator_checks({'nodes': {'a': 'accounts', 'c': 'contacts'}, 'edges': [

@@ -4,8 +4,8 @@
       "path": "force-app",
       "default": true,
       "package": "Unify",
-      "versionName": "ver 0.3.1",
-      "versionNumber": "0.3.1.NEXT",
+      "versionName": "ver 0.4.0",
+      "versionNumber": "0.4.0.NEXT",
       "versionDescription": "Solutions built on the Injectify framework: forms, rollups, cloning and import, each driven by metadata.",
       "dependencies": [
         {
@@ -38,6 +38,7 @@
     "Unify@0.3.0-14": "04tgK000000cpr7QAA",
     "Unify@0.3.0-15": "04tgK000000d31FQAQ",
     "Unify@0.3.0-16": "04tgK000000d3qrQAA",
-    "Unify@0.3.0-17": "04tgK000000d429QAA"
+    "Unify@0.3.0-17": "04tgK000000d429QAA",
+    "Unify@0.4.0-1": "04tgK000000dScLQAU"
   }
 }

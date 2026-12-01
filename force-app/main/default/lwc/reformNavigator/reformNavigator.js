@@ -33,7 +33,9 @@ import { read, fill, nameColumnFor, copied } from './structure';
  *
  * A node's actions are buttons on its record (structure.js): each runs an invocable action, Apex or
  * a flow, for the record here, after a question when the action asks one, and then the place is
- * drawn afresh, or the record the action made is opened. They run only from a stored structure.
+ * drawn afresh, or the record the action made is opened. They run only from a stored structure. An
+ * action with a `showWhen` rule is drawn only on a record that meets it, asked of the server each
+ * time the place is drawn.
  */
 export default class ReformNavigator extends LightningElement {
     /** The API name of a stored blueprint that holds the structure. */
@@ -51,6 +53,8 @@ export default class ReformNavigator extends LightningElement {
     trail = [];
     // What was read for the place shown: the Ids of the records its edges up point at, by field.
     parents = {};
+    // And for each of its node's actions that has a showWhen rule, whether this record meets it.
+    offers = [];
     notes = [];
     failure;
     busy = false;
@@ -123,9 +127,12 @@ export default class ReformNavigator extends LightningElement {
         const move = ++this.latestMove;
         this.busy = true;
         let parents = {};
+        let offers = [];
         let name = step.name;
         try {
             if (step.recordId) {
+                // Asked beside the read below; it answers for every rule and never rejects.
+                const asked = this.offersAt(step);
                 const fields = [...new Set(this.edgesUp(step.node).map((edge) => edge.field))];
                 const view = await listPage({ blueprint: this.reader(step.node, step.recordId, fields), pageSize: 1, skip: 0 });
                 const row = view && view.rows && view.rows[0];
@@ -137,6 +144,7 @@ export default class ReformNavigator extends LightningElement {
                     });
                     name = name || firstValue(view.columns.slice(fields.length), row);
                 }
+                offers = await asked;
             }
             if (move !== this.latestMove) {
                 return;
@@ -147,6 +155,7 @@ export default class ReformNavigator extends LightningElement {
                 return;
             }
             parents = {};
+            offers = [];
             this.failure = messageOf(error);
         } finally {
             if (move === this.latestMove) {
@@ -155,18 +164,52 @@ export default class ReformNavigator extends LightningElement {
         }
         this.trail = [...before, { node: step.node, recordId: step.recordId, name }];
         this.parents = parents;
+        this.offers = offers;
         this.version += 1;
         this.readHere();
     }
 
     //* Actions
 
-    // The record here's actions, from a stored structure only: the server reads them from it.
+    // The record here's actions: those with no showWhen rule, and those whose rule this record meets.
     get actions() {
-        if (!this.atRecord || !this.structureName || this.hasGivenStructure) {
+        if (!this.atRecord) {
             return [];
         }
-        return this.shape.nodes[this.here.node].actions || [];
+        return this.storedActions(this.here.node).filter((action) => !action.showWhen || this.offers.some((offer) => offer.label === action.label && offer.shown));
+    }
+
+    // A node's actions, from a stored structure only: the server reads them from it.
+    storedActions(alias) {
+        if (!this.structureName || this.hasGivenStructure) {
+            return [];
+        }
+        return this.shape.nodes[alias].actions || [];
+    }
+
+    // Whether the record meets each showWhen rule of its node's actions. A rule is a filter, so the
+    // server is asked for the record through the node's blueprint with the rule added: a row back
+    // means it is met. The server drops a filter it cannot read and says so; then the button is not
+    // drawn, and a note carries what the server said.
+    offersAt(step) {
+        return Promise.all(
+            this.storedActions(step.node)
+                .filter((action) => action.showWhen)
+                .map(async (action) => {
+                    try {
+                        const blueprint = this.reader(step.node, step.recordId, []);
+                        blueprint.filters = [...blueprint.filters, action.showWhen];
+                        const view = await listPage({ blueprint, pageSize: 1, skip: 0 });
+                        const unread = ((view && view.problems) || []).find((problem) => problem.includes(action.showWhen));
+                        if (unread) {
+                            return { label: action.label, shown: false, failure: unread };
+                        }
+                        return { label: action.label, shown: !!(view && view.rows && view.rows.length) };
+                    } catch (error) {
+                        return { label: action.label, shown: false, failure: messageOf(error) };
+                    }
+                })
+        );
     }
 
     get hasActions() {
@@ -447,13 +490,14 @@ export default class ReformNavigator extends LightningElement {
         const unstored = this.hasGivenStructure && (this.shape.nodes[this.here.node].actions || []).length
             ? ['Actions run only from a stored structure, so this one shows none.']
             : [];
+        const unoffered = this.offers.filter((offer) => offer.failure).map((offer) => `${offer.label} is not offered: ${offer.failure}`);
         const hidden = this.edgesDown(this.here.node)
             .filter((edge) => edge.filter && fill(edge.filter, this.idByNode).filter === null)
             .map((edge) => {
                 const missing = fill(edge.filter, this.idByNode).missing.join(', ');
                 return `${edge.label || this.labelOf(edge.child)}: shown when you come here through ${missing}`;
             });
-        return [...this.notes, ...unstored, ...hidden];
+        return [...this.notes, ...unstored, ...unoffered, ...hidden];
     }
 
     // The latest record of each node on the trail, for {~alias.Id} in a filter.

@@ -47,8 +47,9 @@ the org, so ask before running it.
 | 0.3.0-7 | the search box on every table |
 | 0.3.0-14 | `actions` on a node (installed: Unify's own `CloneAction` and the org's own flows, not its Apex); the access lens; `reformScaffold`; picklists narrowed to the record type |
 | 0.3.0-17 (promoted, release 0.3.0) | an access lens that is right where the platform's `MaxAccessLevel` is not (before it, the lens can say Full for a Financial Services Cloud branch unit the user cannot read); the navigator's lists reload after a save in one of them, and a button draws the place afresh |
+| 0.4.0-1 (beta) | `showWhen` on an action; an Apex action's refusal shown in its own words |
 
-0.3.0-17 is the released 0.3.0 and installs anywhere. The builds before it, 0.3.0-1 to 0.3.0-16, were betas, which install only in scratch orgs and sandboxes. Tell the user
+0.3.0-17 is the released 0.3.0 and installs anywhere. The builds before it, 0.3.0-1 to 0.3.0-16, and 0.4.0-1 after it are betas, which install only in scratch orgs and sandboxes. Tell the user
 when what they want needs a version they do not have.
 
 ## The method
@@ -266,8 +267,19 @@ invocable Apex method or a flow for that record:
 - `namespace` is the action's package as the org sees it: `unif` for Unify's own `CloneAction`,
   none for the org's own.
 - `openOutput` names an output that holds a record's Id to go to afterwards.
+- `showWhen` (from 0.4.0-1) is a filter over the node's records, written like one of a blueprint's
+  `filters`: `"showWhen": "StageName != 'Closed Lost'"`. The button is drawn only on a record that
+  meets it, and it is asked again each time the place is drawn. It only draws or hides the button:
+  the flow must still refuse a record it should not act on, since a flow can be run from elsewhere.
+  It takes no `{~alias.Id}`.
 
 They run only from a **stored** structure, as the person.
+
+**Have the Apex refuse with a message meant for the person.** From 0.4.0-1 an exception an Apex
+action throws, on its own or from a flow, is shown as `<label> failed: <its message>`, without
+Salesforce's "An Apex error occurred: Type:" in front. A `System` exception keeps its type. Catch a
+`DmlException` and rethrow the action's own exception with `getDmlMessage(0)`, so the person reads
+the validation message and not the whole DML sentence.
 
 **Installed, Unify runs its own action and the org's flows, not the org's Apex** (checked with
 0.3.0-14). Write Unify's own as
@@ -322,6 +334,9 @@ and the dry-run the ones marked *(dry-run)*.
     and no `RecordTypeId` on the form, a user whose default is the master and who has several other
     record types (from permission sets) gets every active picklist value, and the platform picks the
     record type. Name one in the blueprint where the record type matters.
+12. **`showWhen` on an older Unify draws the button on every record** (before 0.4.0-1 the key is
+    ignored). On 0.4.0-1 a rule that cannot be read (a misspelt field) draws no button, with a note
+    under the place *(check: it must be text; dry-run: the rule is read against the org)*.
 
 ## Before finishing
 

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <actionCalls>
+        <name>Refuse</name>
+        <label>Refuse</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <actionName>RefusingAction</actionName>
+        <actionType>apex</actionType>
+        <inputParameters>
+            <name>recordId</name>
+            <value>
+                <elementReference>recordId</elementReference>
+            </value>
+        </inputParameters>
+    </actionCalls>
+    <apiVersion>64.0</apiVersion>
+    <description>An org&apos;s flow that calls the org&apos;s Apex, as a button in a Reform navigator needs where Unify is installed. The Apex always refuses; RefusingActionTest holds what the person is told.</description>
+    <interviewLabel>Refusing Action {!$Flow.CurrentDateTime}</interviewLabel>
+    <label>Refusing Action</label>
+    <processType>AutoLaunchedFlow</processType>
+    <start>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <connector>
+            <targetReference>Refuse</targetReference>
+        </connector>
+    </start>
+    <status>Active</status>
+    <variables>
+        <name>recordId</name>
+        <dataType>String</dataType>
+        <isCollection>false</isCollection>
+        <isInput>true</isInput>
+        <isOutput>false</isOutput>
+    </variables>
+</Flow>

@@ -472,5 +472,96 @@ describe('c-reform-navigator', () => {
             expect(buttons(element)).toEqual([]);
             expect(all(element, '[data-id="note"]').map((note) => note.textContent)).toContain('Actions run only from a stored structure, so this one shows none.');
         });
+
+        describe('with a showWhen rule', () => {
+            const RULE = "Status__c = 'Draft'";
+            const RULED = {
+                ...STRUCTURE,
+                nodes: {
+                    ...STRUCTURE.nodes,
+                    unit: {
+                        ...STRUCTURE.nodes.unit,
+                        actions: [
+                            { label: 'Submit', type: 'flow', name: 'Submit_Unit', showWhen: RULE },
+                            { label: 'Copy', type: 'apex', namespace: 'unif', name: 'CloneAction' }
+                        ]
+                    }
+                }
+            };
+            // What the server answers to the rule: the record while it is a draft, no row once it is not.
+            let draft;
+            let problems;
+            const ruleReads = () => listPage.mock.calls.map(([request]) => request).filter((request) => (request.blueprint.filters || []).includes(RULE));
+            const labels = (element) => buttons(element).map((found) => found.label);
+
+            beforeEach(() => {
+                draft = true;
+                problems = [];
+                loadStructure.mockResolvedValue(JSON.stringify(RULED));
+                listPage.mockImplementation(async (request) => {
+                    const view = await table(request);
+                    if (!(request.blueprint.filters || []).includes(RULE)) {
+                        return view;
+                    }
+                    // A rule the server cannot read is dropped, so the row comes back, with a problem.
+                    return problems.length ? { ...view, problems } : draft ? view : { ...view, rows: [], total: 0 };
+                });
+            });
+
+            it('is asked of the server as one more filter on the record, and a row back draws the button', async () => {
+                const element = await atAlphaPlanning({ structureName: 'explore' });
+
+                expect(ruleReads().map((request) => request.blueprint)).toEqual([{ name: 'units', columns: [], filters: ["Id = 'U2'", RULE] }]);
+                expect(ruleReads()[0].pageSize).toBe(1);
+                expect(labels(element)).toEqual(['Submit', 'Copy']);
+            });
+
+            it('draws no button on a record that does not meet it', async () => {
+                draft = false;
+                const element = await atAlphaPlanning({ structureName: 'explore' });
+                expect(labels(element)).toEqual(['Copy']);
+                expect(all(element, '[data-id="note"]')).toEqual([]);
+            });
+
+            it('is asked again when the action has run, so a button that did its work goes', async () => {
+                runAction.mockImplementation(async () => {
+                    draft = false;
+                    return { succeeded: true, message: 'Submit: done', openId: null };
+                });
+                const element = await atAlphaPlanning({ structureName: 'explore' });
+
+                button(element, 'Submit').click();
+                await flush();
+
+                expect(ruleReads().length).toBe(2);
+                expect(labels(element)).toEqual(['Copy']);
+            });
+
+            it('draws no button when the server cannot read the rule, and a note says what it said', async () => {
+                problems = [`Cannot read the filter rule "${RULE}": No such column 'Status__c'`];
+                const element = await atAlphaPlanning({ structureName: 'explore' });
+
+                expect(labels(element)).toEqual(['Copy']);
+                expect(all(element, '[data-id="note"]').map((note) => note.textContent)).toEqual([
+                    `Submit is not offered: Cannot read the filter rule "${RULE}": No such column 'Status__c'`
+                ]);
+            });
+
+            it('draws no button when the rule cannot be asked', async () => {
+                listPage.mockImplementation((request) =>
+                    (request.blueprint.filters || []).includes(RULE) ? Promise.reject({ body: { message: 'You cannot see units' } }) : table(request)
+                );
+                const element = await atAlphaPlanning({ structureName: 'explore' });
+
+                expect(labels(element)).toEqual(['Copy']);
+                expect(all(element, '[data-id="note"]').map((note) => note.textContent)).toEqual(['Submit is not offered: You cannot see units']);
+            });
+
+            it('is not asked from a structure given whole, which shows no actions', async () => {
+                const element = await atAlphaPlanning({ structure: RULED });
+                expect(ruleReads()).toEqual([]);
+                expect(labels(element)).toEqual([]);
+            });
+        });
     });
 });
