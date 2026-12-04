@@ -49,9 +49,9 @@ the org, so ask before running it.
 | 0.3.0-17 (promoted, release 0.3.0) | an access lens that is right where the platform's `MaxAccessLevel` is not (before it, the lens can say Full for a Financial Services Cloud branch unit the user cannot read); the navigator's lists reload after a save in one of them, and a button draws the place afresh |
 | 0.4.0-1 (beta) | `showWhen` on an action; an Apex action's refusal shown in its own words |
 | 0.4.0-3 (beta) | the navigator shows a record as plain values with an Edit button (no key: it is how the navigator draws); a save writes only what differs from what is stored, and nothing when nothing does. Skip 0.4.0-2, the first build of this: there a share row's place cannot be opened |
-| 0.4.0-4 (beta) | the navigator asks before a form's unsaved changes are drawn over: a move along the trail, a row opened, the place loaded again, an action (no key: it is how the navigator behaves) |
+| 0.4.0-4 (promoted, release 0.4.0) | the navigator asks before a form's unsaved changes are drawn over: a move along the trail, a row opened, the place loaded again, an action (no key: it is how the navigator behaves) |
 
-0.3.0-17 is the released 0.3.0 and installs anywhere. The builds before it, 0.3.0-1 to 0.3.0-16, and 0.4.0-1 to 0.4.0-4 after it are betas, which install only in scratch orgs and sandboxes. Tell the user
+0.4.0-4 is the released 0.4.0 and installs anywhere, as does 0.3.0-17, the released 0.3.0. The builds before each, 0.3.0-1 to 0.3.0-16 and 0.4.0-1 to 0.4.0-3, are betas, which install only in scratch orgs and sandboxes. Tell the user
 when what they want needs a version they do not have.
 
 ## The method
