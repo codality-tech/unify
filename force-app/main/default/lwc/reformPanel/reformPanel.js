@@ -18,7 +18,8 @@ import { LightningElement, api } from 'lwc';
  *
  * A host that shows several panels hears `saved` and `deleted` (each with { recordId }) when a record
  * of this one was saved or deleted, and calls refresh() on the others: what a save changes, a share
- * made by a trigger or a total, may be what another list shows.
+ * made by a trigger or a total, may be what another list shows. Before it draws over a panel, such
+ * a host reads `unsaved`: whether a form open here holds a change that is not saved.
  */
 export default class ReformPanel extends LightningElement {
     /** API name of a stored blueprint. */
@@ -79,6 +80,15 @@ export default class ReformPanel extends LightningElement {
     handleEdit(event) {
         this.enteringId = event.detail.recordId;
         this.entering = true;
+    }
+
+    /**
+     * Whether a form open here holds something the user changed and has not saved: the record being
+     * entered, or one being entered for a lookup of it. For a host about to draw over the panel.
+     */
+    @api
+    get unsaved() {
+        return [...this.template.querySelectorAll('c-reform-entry')].some((entry) => entry.unsaved === true);
     }
 
     /** Loads the list again, when the list is what is showing: for a host, when something else changed its records. */

@@ -124,6 +124,58 @@ async function open(target, detail) {
     await flush();
 }
 
+// A place's record as its form is given it, and one field of a form a list opens.
+const NAMED = {
+    label: 'Unit',
+    recordId: 'U2',
+    canEdit: true,
+    problems: [],
+    parts: [{ kind: 'FIELD', name: 'Name', label: 'Name', dataType: 'STRING', value: 'Alpha Planning', width: 12, visible: true, problems: [] }]
+};
+const MEMBER_FORM = {
+    label: 'Member',
+    recordId: null,
+    problems: [],
+    parts: [{ kind: 'FIELD', name: 'Role__c', label: 'Role', dataType: 'STRING', value: null, width: 12, visible: true, problems: [] }]
+};
+const type = (entry, field, value) => entry.shadowRoot.querySelector(`[data-field="${field}"]`).dispatchEvent(new CustomEvent('change', { detail: { value } }));
+
+// At Alpha Planning, with its form open by Edit.
+async function editing() {
+    computeNamedForm.mockResolvedValue(NAMED);
+    const element = await mount({ structureName: 'explore' });
+    await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+    form(element).shadowRoot.querySelector('[data-id="edit"]').click();
+    await flush();
+    return element;
+}
+
+// The same, with the name changed and not saved.
+async function typing() {
+    const element = await editing();
+    type(form(element), 'Name', 'Renamed');
+    return element;
+}
+
+// At Alpha Planning, with a new member's form open in its list and something typed into it.
+async function typingAMember() {
+    computeForm.mockResolvedValue(MEMBER_FORM);
+    const element = await mount({ structureName: 'explore' });
+    await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+    const members = panelTitled(element, 'Members');
+    members.shadowRoot.querySelector('c-reform-list').dispatchEvent(new CustomEvent('new'));
+    await flush();
+    type(members.shadowRoot.querySelector('c-reform-entry'), 'Role__c', 'Advisor');
+    return element;
+}
+
+const LEAVING = { label: 'Unsaved changes', message: 'What you changed here is not saved, and leaving this place loses it. Leave?', theme: 'warning' };
+const RELOADING = {
+    label: 'Unsaved changes',
+    message: 'What you changed here is not saved, and loading this place again loses it. Load it again?',
+    theme: 'warning'
+};
+
 // The calls that read the record a place shows: one row, by Id (not the lists of what it belongs to,
 // which cannot make records).
 const reads = () =>
@@ -353,6 +405,145 @@ describe('c-reform-navigator', () => {
         expect(missing.shadowRoot.querySelector('[data-id="failure"]').textContent).toBe('There is no stored blueprint named nope');
     });
 
+    describe('with something typed and not saved', () => {
+        const crumb = (element) => element.shadowRoot.querySelector('[data-id="crumb"]');
+
+        it('asks before going back along the trail, and stays when the answer is no', async () => {
+            LightningConfirm.open = jest.fn().mockResolvedValue(false);
+            const element = await typing();
+            const shown = form(element);
+
+            crumb(element).click();
+            await flush();
+
+            expect(LightningConfirm.open).toHaveBeenCalledWith(LEAVING);
+            expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
+            expect(form(element)).toBe(shown);
+            expect(shown.unsaved).toBe(true);
+        });
+
+        it('moves on when the answer is yes', async () => {
+            LightningConfirm.open = jest.fn().mockResolvedValue(true);
+            const element = await typing();
+
+            crumb(element).click();
+            await flush();
+
+            expect(LightningConfirm.open).toHaveBeenCalledTimes(1);
+            expect(crumbs(element)).toEqual(['Unit: All']);
+        });
+
+        it('asks nothing when the form is only open, or a value was typed back', async () => {
+            LightningConfirm.open = jest.fn().mockResolvedValue(false);
+            const element = await editing();
+            type(form(element), 'Name', 'Renamed');
+            type(form(element), 'Name', 'Alpha Planning');
+
+            crumb(element).click();
+            await flush();
+
+            expect(LightningConfirm.open).not.toHaveBeenCalled();
+            expect(crumbs(element)).toEqual(['Unit: All']);
+        });
+
+        it('asks before opening a record from a list, down or up', async () => {
+            LightningConfirm.open = jest.fn().mockResolvedValue(false);
+            const element = await typing();
+
+            await open(panelTitled(element, 'Units under it'), { recordId: 'U1', name: 'Alpha' });
+            await open(upLists(element)[0], { recordId: 'U1', name: 'Alpha' });
+
+            expect(LightningConfirm.open).toHaveBeenCalledTimes(2);
+            expect(LightningConfirm.open).toHaveBeenLastCalledWith(LEAVING);
+            expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
+
+            LightningConfirm.open.mockResolvedValue(true);
+            await open(upLists(element)[0], { recordId: 'U1', name: 'Alpha' });
+            expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning', 'Unit: Alpha']);
+        });
+
+        it('asks before loading the place again', async () => {
+            LightningConfirm.open = jest.fn().mockResolvedValue(false);
+            const element = await typing();
+            const shown = form(element);
+            const readsBefore = reads().length;
+
+            element.shadowRoot.querySelector('[data-id="refresh"]').click();
+            await flush();
+
+            expect(LightningConfirm.open).toHaveBeenCalledWith(RELOADING);
+            expect(reads().length).toBe(readsBefore);
+            expect(form(element)).toBe(shown);
+
+            LightningConfirm.open.mockResolvedValue(true);
+            element.shadowRoot.querySelector('[data-id="refresh"]').click();
+            await flush();
+            expect(reads().length).toBe(readsBefore + 1);
+            expect(form(element)).not.toBe(shown);
+        });
+
+        it("asks for a list's open form as for the record's own, at a record and at the start", async () => {
+            LightningConfirm.open = jest.fn().mockResolvedValue(false);
+            const element = await typingAMember();
+            const members = panelTitled(element, 'Members');
+
+            crumb(element).click();
+            await flush();
+
+            expect(LightningConfirm.open).toHaveBeenCalledWith(LEAVING);
+            expect(panelTitled(element, 'Members')).toBe(members);
+            expect(members.unsaved).toBe(true);
+
+            LightningConfirm.open.mockResolvedValue(true);
+            crumb(element).click();
+            await flush();
+            expect(crumbs(element)).toEqual(['Unit: All']);
+
+            // The start list's New, with something typed, and the place loaded again.
+            LightningConfirm.open = jest.fn().mockResolvedValue(false);
+            const start = element.shadowRoot.querySelector('c-reform-panel[data-id="start"]');
+            start.shadowRoot.querySelector('c-reform-list').dispatchEvent(new CustomEvent('new'));
+            await flush();
+            type(start.shadowRoot.querySelector('c-reform-entry'), 'Role__c', 'Advisor');
+            element.shadowRoot.querySelector('[data-id="refresh"]').click();
+            await flush();
+            expect(LightningConfirm.open).toHaveBeenCalledWith(RELOADING);
+            expect(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]')).toBe(start);
+        });
+
+        it("leaves a list's open form as it is when the record's own form is saved, and reads the place again", async () => {
+            LightningConfirm.open = jest.fn();
+            const element = await typingAMember();
+            const shown = form(element);
+            const members = panelTitled(element, 'Members');
+            const others = [...downPanels(element).filter((panel) => panel !== members), ...upLists(element)].map((list) => jest.spyOn(list, 'refresh'));
+            const readsBefore = reads().length;
+
+            shown.dispatchEvent(new CustomEvent('saved', { detail: { recordId: 'U2' } }));
+            await flush();
+
+            expect(LightningConfirm.open).not.toHaveBeenCalled();
+            expect(reads().length).toBe(readsBefore + 1);
+            expect(form(element)).toBe(shown);
+            expect(panelTitled(element, 'Members')).toBe(members);
+            expect(members.unsaved).toBe(true);
+            expect(others.length).toBe(3);
+            others.forEach((refresh) => expect(refresh).toHaveBeenCalledTimes(1));
+            expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
+        });
+
+        it("leaves a list's open form as it is when the record's own form is cancelled", async () => {
+            const element = await typingAMember();
+            const members = panelTitled(element, 'Members');
+
+            form(element).dispatchEvent(new CustomEvent('cancel'));
+            await flush();
+
+            expect(panelTitled(element, 'Members')).toBe(members);
+            expect(members.unsaved).toBe(true);
+        });
+    });
+
     describe('the access lens', () => {
         const picker = (element) => element.shadowRoot.querySelector('lightning-record-picker[data-id="lens-user"]');
         const here = (element) => element.shadowRoot.querySelector('[data-id="lens-here"]');
@@ -462,6 +653,31 @@ describe('c-reform-navigator', () => {
             button(element, 'Copy').click();
             await flush();
             expect(runAction).not.toHaveBeenCalled();
+        });
+
+        it('ask first about anything typed and not saved, since they work on the stored record', async () => {
+            const lost = {
+                label: 'Unsaved changes',
+                message: 'Copy works on the record as it is stored, and what you changed here and have not saved is lost. Go on?',
+                theme: 'warning'
+            };
+            LightningConfirm.open = jest.fn().mockResolvedValue(false);
+            runAction.mockResolvedValue({ succeeded: true, message: 'Copy: done', openId: null });
+            const element = await typing();
+
+            button(element, 'Copy').click();
+            await flush();
+            expect(LightningConfirm.open).toHaveBeenCalledTimes(1);
+            expect(LightningConfirm.open).toHaveBeenCalledWith(lost);
+            expect(runAction).not.toHaveBeenCalled();
+            expect(form(element).unsaved).toBe(true);
+
+            // Yes to that, and then the action's own question.
+            LightningConfirm.open = jest.fn().mockResolvedValue(true);
+            button(element, 'Copy').click();
+            await flush();
+            expect(LightningConfirm.open.mock.calls.map(([asked]) => asked.label)).toEqual(['Unsaved changes', 'Copy']);
+            expect(runAction).toHaveBeenCalledTimes(1);
         });
 
         it("show the server's refusal", async () => {

@@ -9,6 +9,11 @@ import runAction from '@salesforce/apex/ReformApi.runAction';
 import { lensOf, LENS_USERS } from 'c/reformLens';
 import { read, fill, nameColumnFor, copied } from './structure';
 
+// What the person is asked before a form's unsaved changes are drawn over.
+const LEAVING = 'What you changed here is not saved, and leaving this place loses it. Leave?';
+const RELOADING = 'What you changed here is not saved, and loading this place again loses it. Load it again?';
+const runningOver = (label) => `${label} works on the record as it is stored, and what you changed here and have not saved is lost. Go on?`;
+
 /**
  * A whole data model on one screen, drawn from a structure of Reform blueprints (see structure.js).
  *
@@ -37,6 +42,10 @@ import { read, fill, nameColumnFor, copied } from './structure';
  * drawn afresh, or the record the action made is opened. They run only from a stored structure. An
  * action with a `showWhen` rule is drawn only on a record that meets it, asked of the server each
  * time the place is drawn.
+ *
+ * A form here that holds something typed and not saved, the record's own or one a list has open, is
+ * not drawn over without a question: moving on, loading the place again and running an action each
+ * ask first. Leaving the page itself (another tab, the browser's own back) is out of its reach.
  */
 export default class ReformNavigator extends LightningElement {
     /** The API name of a stored blueprint that holds the structure. */
@@ -59,7 +68,7 @@ export default class ReformNavigator extends LightningElement {
     notes = [];
     failure;
     busy = false;
-    // Raised to draw the place afresh (after a save or a cancel), so every form and list reloads.
+    // Raised to draw the place afresh (after a save, a move, an action), so every form and list reloads.
     version = 0;
     // Each move gets a number; an answer to anything but the latest is dropped.
     latestMove = 0;
@@ -124,7 +133,9 @@ export default class ReformNavigator extends LightningElement {
     }
 
     // Moves to a place: the trail before it, then the place, with what its edges up point at read.
-    async arrive(before, step) {
+    // With `keeping`, the place is read again but its forms and lists stay as they are drawn, and
+    // the lists that are showing load again: for when a form here still holds something typed.
+    async arrive(before, step, keeping = false) {
         const move = ++this.latestMove;
         this.busy = true;
         let parents = {};
@@ -166,8 +177,30 @@ export default class ReformNavigator extends LightningElement {
         this.trail = [...before, { node: step.node, recordId: step.recordId, name }];
         this.parents = parents;
         this.offers = offers;
-        this.version += 1;
+        if (keeping) {
+            // After the next draw, so a list of what this belongs to asks with the lookup as it now is.
+            await Promise.resolve();
+            this.reloadLists();
+        } else {
+            this.version += 1;
+        }
         this.readHere();
+    }
+
+    //* Unsaved changes
+
+    // Whether a form here holds something typed and not saved: the record's own, or one a list has open.
+    holdsUnsaved() {
+        return [...this.template.querySelectorAll('c-reform-entry[data-id="form"], c-reform-panel')].some((holder) => holder.unsaved === true);
+    }
+
+    // Asked before anything that leaves this place or draws it again, since either loses what was
+    // typed. With nothing unsaved the answer is yes, and nobody is asked.
+    async mayLose(message) {
+        if (!this.holdsUnsaved()) {
+            return true;
+        }
+        return (await LightningConfirm.open({ label: 'Unsaved changes', message, theme: 'warning' })) === true;
     }
 
     //* Actions
@@ -225,6 +258,9 @@ export default class ReformNavigator extends LightningElement {
         const label = event.currentTarget.dataset.label;
         const action = this.actions.find((offered) => offered.label === label);
         if (!action) {
+            return;
+        }
+        if (!(await this.mayLose(runningOver(action.label)))) {
             return;
         }
         if (action.confirm) {
@@ -316,22 +352,30 @@ export default class ReformNavigator extends LightningElement {
         return this.shape.edges.filter((edge) => edge.parent === alias && edge.only !== 'up');
     }
 
-    handleCrumb(event) {
+    // Each move reads its event before it asks about unsaved changes: the event is spent by the answer.
+    async handleCrumb(event) {
         event.preventDefault();
         const index = Number(event.currentTarget.dataset.index);
-        this.arrive(this.trail.slice(0, index), this.trail[index]);
+        if (await this.mayLose(LEAVING)) {
+            this.arrive(this.trail.slice(0, index), this.trail[index]);
+        }
     }
 
     // A row of the start node's list: that node, at that record.
-    handleOpenFromStart(event) {
+    async handleOpenFromStart(event) {
         const { recordId, name } = event.detail;
-        this.arrive(this.trail, { node: this.here.node, recordId, name });
+        if (await this.mayLose(LEAVING)) {
+            this.arrive(this.trail, { node: this.here.node, recordId, name });
+        }
     }
 
     // A row of a list down: the child, or the record a link row links to.
-    handleOpenDown(event) {
+    async handleOpenDown(event) {
         const edge = this.shape.edges[Number(event.currentTarget.dataset.index)];
         const { recordId, openId, name } = event.detail;
+        if (!(await this.mayLose(LEAVING))) {
+            return;
+        }
         if (edge.opens && openId) {
             this.arrive(this.trail, { node: edge.opens.node, recordId: openId, name });
         } else {
@@ -340,23 +384,33 @@ export default class ReformNavigator extends LightningElement {
     }
 
     // The record this one belongs to.
-    handleOpenUp(event) {
+    async handleOpenUp(event) {
         const edge = this.shape.edges[Number(event.currentTarget.dataset.index)];
         const { recordId, name } = event.detail;
-        this.arrive(this.trail, { node: edge.parent, recordId, name });
+        if (await this.mayLose(LEAVING)) {
+            this.arrive(this.trail, { node: edge.parent, recordId, name });
+        }
     }
 
-    // After a save the record may belong somewhere else; after a cancel the form starts over.
+    // After a save the record may belong somewhere else, so the place is read and drawn again. The
+    // save is done, so there is nobody to ask: where a list's form is open with something typed, the
+    // place is read again and that form is left as it is.
     handleSaved() {
-        this.arrive(this.trail.slice(0, -1), { ...this.here, name: undefined });
+        this.arrive(this.trail.slice(0, -1), { ...this.here, name: undefined }, this.holdsUnsaved());
     }
 
     // A record saved or deleted in one list may be what the others show (a share a trigger made, a
     // record that moved): the other lists of this place, and what it belongs to, load again. The
     // record's own form is left alone, so nothing typed there is lost.
     handleChildChanged(event) {
+        this.reloadLists(event.currentTarget);
+    }
+
+    // The lists showing at this place load again, but for the one given. A panel whose form is open
+    // waits: it loads its list when the form is done.
+    reloadLists(except) {
         this.template.querySelectorAll('c-reform-panel[data-id="down"]').forEach((panel) => {
-            if (panel !== event.currentTarget) {
+            if (panel !== except) {
                 panel.refresh();
             }
         });
@@ -364,12 +418,10 @@ export default class ReformNavigator extends LightningElement {
     }
 
     // The place drawn afresh, for what changed without a save here: a job's work, another person's.
-    handleRefresh() {
-        this.arrive(this.trail.slice(0, -1), { ...this.here, name: undefined });
-    }
-
-    handleCancel() {
-        this.version += 1;
+    async handleRefresh() {
+        if (await this.mayLose(RELOADING)) {
+            this.arrive(this.trail.slice(0, -1), { ...this.here, name: undefined });
+        }
     }
 
     //* What is drawn

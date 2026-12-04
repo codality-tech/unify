@@ -613,6 +613,37 @@ describe('c-reform-entry', () => {
             const element = await mount();
             expect(save(element).disabled).toBe(false);
         });
+
+        it('says it holds unsaved changes only while something differs from what is stored', async () => {
+            const element = await mount({ recordId: DEAL_ID });
+            expect(element.unsaved).toBe(false);
+
+            change(inputFor(element, 'Name'), { value: 'Acme deal' });
+            expect(element.unsaved).toBe(false);
+
+            change(inputFor(element, 'Name'), { value: 'Renamed' });
+            expect(element.unsaved).toBe(true);
+
+            change(inputFor(element, 'Name'), { value: 'Acme deal' });
+            expect(element.unsaved).toBe(false);
+
+            change(inputFor(element, 'Name'), { value: 'Renamed' });
+            save(element).click();
+            await flush();
+            expect(element.unsaved).toBe(false);
+        });
+
+        it("counts what is typed into a new record as unsaved, and not a default typed back", async () => {
+            computeForm.mockResolvedValue(view());
+            const element = await mount();
+            expect(element.unsaved).toBe(false);
+
+            change(inputFor(element, 'Description'), { value: 'Notes' });
+            expect(element.unsaved).toBe(false);
+
+            change(inputFor(element, 'Name'), { value: 'Acme' });
+            expect(element.unsaved).toBe(true);
+        });
     });
 
     describe('shown as values first', () => {
@@ -694,13 +725,17 @@ describe('c-reform-entry', () => {
             expect(inputFor(element, 'Name').tagName).toBe('LIGHTNING-INPUT');
             expect(button(element, 'edit')).toBeNull();
             expect(button(element, 'save').disabled).toBe(true);
+            // The form open with nothing typed holds nothing to lose.
+            expect(element.unsaved).toBe(false);
 
             change(inputFor(element, 'Name'), { value: 'Renamed' });
             await flush();
             expect(button(element, 'save').disabled).toBe(false);
+            expect(element.unsaved).toBe(true);
 
             button(element, 'cancel').click();
             await flush();
+            expect(element.unsaved).toBe(false);
             expect(cancelled).toHaveBeenCalledTimes(1);
             expect(button(element, 'title').textContent).toBe('Deal');
             expect(textOf(element, 'Name')).toBe('Acme deal');

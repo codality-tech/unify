@@ -40,7 +40,8 @@ const INPUT_SELECTOR = 'lightning-input, lightning-textarea, lightning-combobox,
  * values. For a place where records are read more often than changed, such as a navigator.
  *
  * Fires `saved` with { recordId, name } after a save (name: the first two text values, such as a
- * first and last name), and `cancel` when the user backs out.
+ * first and last name), and `cancel` when the user backs out. `unsaved` says whether it holds a
+ * change that is not saved, for a host about to draw over it.
  *
  * A lookup whose blueprint element can make its record offers "New ..." beside the picker. That
  * fires `createrecord` with { field, blueprint, label } for the host to collect the new record's
@@ -179,12 +180,9 @@ export default class ReformEntry extends LightningElement {
         return inputs.reduce((soFar, input) => input.reportValidity() !== false && soFar, true);
     }
 
-    // What is sent: for a new record everything entered, for a stored one only what differs from
-    // what is stored.
-    get outgoing() {
-        if (!this.loadedRecordId) {
-            return { ...this.changes };
-        }
+    // What the user changed that is not what the form started from: a stored record's values, a new
+    // record's defaults. A value typed and typed back is not among them.
+    get differing() {
         const differing = {};
         Object.keys(this.changes).forEach((field) => {
             const stored = this.baseline[field];
@@ -193,6 +191,21 @@ export default class ReformEntry extends LightningElement {
             }
         });
         return differing;
+    }
+
+    // What is sent: for a new record everything entered, for a stored one only what differs from
+    // what is stored.
+    get outgoing() {
+        return this.loadedRecordId ? this.differing : { ...this.changes };
+    }
+
+    /**
+     * Whether the form holds something the user changed and has not saved. For a host that is about
+     * to draw over the form, so it can ask first. Opening the form, or typing a value back, is not it.
+     */
+    @api
+    get unsaved() {
+        return Object.keys(this.differing).length > 0;
     }
 
     async compute(save) {

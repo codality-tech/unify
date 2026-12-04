@@ -177,6 +177,44 @@ describe('c-reform-panel', () => {
         expect(listPage).toHaveBeenCalledTimes(2);
     });
 
+    it('says whether a form open here holds something not saved', async () => {
+        computeForm.mockResolvedValue({
+            ...FORM,
+            parts: [{ kind: 'FIELD', name: 'LastName', label: 'Last Name', dataType: 'STRING', value: null, width: 12, visible: true, problems: [] }]
+        });
+        const element = await mount({ blueprintName: 'people' });
+        expect(element.unsaved).toBe(false);
+
+        listIn(element).dispatchEvent(new CustomEvent('new'));
+        await flush();
+        expect(element.unsaved).toBe(false);
+
+        entryIn(element).shadowRoot.querySelector('[data-field="LastName"]').dispatchEvent(new CustomEvent('change', { detail: { value: 'Lovelace' } }));
+        expect(element.unsaved).toBe(true);
+
+        entryIn(element).dispatchEvent(new CustomEvent('cancel'));
+        await flush();
+        expect(element.unsaved).toBe(false);
+    });
+
+    it("counts what is typed for a lookup's record, in its own form, as not saved", async () => {
+        const typed = { kind: 'FIELD', name: 'Name', label: 'Name', dataType: 'STRING', value: null, width: 12, visible: true, problems: [] };
+        const element = await mount({ blueprintName: 'people' });
+        listIn(element).dispatchEvent(new CustomEvent('new'));
+        await flush();
+
+        computeForm.mockResolvedValue({ ...FORM, label: 'Account', parts: [typed] });
+        element.shadowRoot
+            .querySelector('[data-id="entry"]')
+            .dispatchEvent(new CustomEvent('createrecord', { detail: { field: 'AccountId', blueprint: { name: 'new_company' }, label: 'New Account' } }));
+        await flush();
+        expect(element.unsaved).toBe(false);
+
+        const made = element.shadowRoot.querySelector('[data-id="made-entry"]');
+        made.shadowRoot.querySelector('[data-field="Name"]').dispatchEvent(new CustomEvent('change', { detail: { value: 'Acme' } }));
+        expect(element.unsaved).toBe(true);
+    });
+
     it("enters a record for one of the form's lookups in a form of its own, and hands it back", async () => {
         const element = await mount({ blueprintName: 'people' });
         listIn(element).dispatchEvent(new CustomEvent('new'));
