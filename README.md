@@ -296,10 +296,10 @@ Clicked with 0.4.0-2 installed in a scratch org, the build before the share-row 
 With 0.4.0-3 installed there, as the admin: a share row, a membership row (its user by name, its date), a task and a custom object's record each opened as values; the share row offered no Edit.
 
 With 0.4.0-4 installed there, the question about unsaved changes:
-- As the admin: a form opened by Edit with nothing typed was left without a question. With a name typed, opening a row of a list asked, and Cancel kept what was typed. The form's own Cancel then dropped it and asked nothing. A share row still opened, with no Edit.
+- As the admin: a form opened by Edit with nothing typed was left without a question. With a name typed, opening a row of a list asked, and Cancel kept what was typed. The form's own Cancel then dropped it and asked nothing. A list's New form with a name typed raised the same question from the trail. A share row still opened, with no Edit.
 - As a user who is not an admin, on a record of their own: with a value typed and not saved, an action's button asked, in the action's wording, and Cancel kept the value; Save, and then the action ran. An action that refuses was shown in its own words. No Edit on a record they can open but not change.
 - A list's Edit form on a page of its own (a panel, no navigator): Save held back until a value differed, lit when it did, and a save went through.
-- Only where Unify is source (the Showcase tab): the question on the trail and on the load-again button, a list's New form raising it, and the record's own save leaving a list's open form as typed.
+- Only where Unify is source (the Showcase tab): the question on the load-again button, and the record's own save leaving a list's open form as typed.
 
 A picklist offers its record type's values, as the standard edit page does. The record type is the one the user picks on the form, else the record's own or the blueprint's `recordTypeDeveloperName`, else, for a new record, the user's default, and the new record is saved under it. A user whose profile's default is the master but who has one other record type from a permission set gets that one: describe and the UI API report the master as the default, yet the platform refuses the master to that user and would save under the other anyway. The values come from the UI API in the browser, because Apex sees only every active value. Where the UI API cannot answer, the form offers every active value. A value the record already holds stays on offer even when its record type does not list it.
 
