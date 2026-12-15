@@ -473,7 +473,9 @@ def check_actions(report, where, actions):
 
 # Keys of an export that are the record's own, not one of its fields. The name is read from them.
 SYSTEM_KEYS = {'id', 'name', 'attributes', 'developername', 'qualifiedapiname', 'masterlabel', 'label',
-               'namespaceprefix', 'language', 'systemmodstamp', 'api_name__c'}
+               'namespaceprefix', 'language', 'systemmodstamp', 'api_name__c', 'ownerid', 'isdeleted',
+               'createddate', 'createdbyid', 'lastmodifieddate', 'lastmodifiedbyid', 'lastvieweddate',
+               'lastreferenceddate', 'isprotected'}
 
 
 def record_name(lowered):

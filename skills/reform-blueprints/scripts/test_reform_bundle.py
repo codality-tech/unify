@@ -280,7 +280,7 @@ class RecordsTest(Folder):
     def test_old_records_with_json_text(self):
         report = reform_bundle.Report()
         bundle = reform_bundle.from_records([
-            {'Name': 'Cases', 'unif__Api_Name__c': 'cases', 'unif__Sobject_Name__c': 'Case',
+            {'Name': 'Cases', 'LastModifiedDate': '2026-12-01T10:00:00.000+0000', 'OwnerId': '005000000000001', 'unif__Api_Name__c': 'cases', 'unif__Sobject_Name__c': 'Case',
              'unif__Elements__c': json.dumps([{'field': {'name': 'Subject'}}]), 'unif__Filters__c': '["IsClosed = false"]'},
             {'Api_Name__c': 'x', 'Sobject_Name__c': 'Account', 'Columns__c': '[{"name": "Name"', 'Colour__c': 'red'},
         ], report)
