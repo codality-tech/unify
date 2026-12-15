@@ -2,7 +2,7 @@
  * What a blueprint says, before any of it is checked against the schema: which object it is for,
  * which elements a form shows, which columns a table shows, and which rows the table lists.
  *
- * A definition is read from a stored Reform_Blueprint__mdt record, from a map sent by a component,
+ * A definition is read from a stored Blueprint__mdt record, from a map sent by a component,
  * or from both: a sent definition that names a stored blueprint is laid over it (resolve).
  *
  * The map uses the same keys as the stored JSON:
@@ -116,7 +116,7 @@ public class ReformDefinition {
   }
 
   /** From a stored blueprint. Elements and columns that are not valid JSON become problems. */
-  public static ReformDefinition fromRecord(Reform_Blueprint__mdt stored) {
+  public static ReformDefinition fromRecord(Blueprint__mdt stored) {
     ReformDefinition definition = new ReformDefinition();
     definition.name = text(stored.DeveloperName);
     definition.objectName = text(stored.Sobject_Name__c);
@@ -137,7 +137,7 @@ public class ReformDefinition {
   public static ReformDefinition resolve(Map<String, Object> sent) {
     ReformDefinition definition = fromMap(sent);
     if (definition.name != null) {
-      Reform_Blueprint__mdt stored = ReformBlueprints.stored(new Set<String>{ definition.name }).get(definition.name.trim().toLowerCase());
+      Blueprint__mdt stored = ReformBlueprints.stored(new Set<String>{ definition.name }).get(definition.name.trim().toLowerCase());
       if (stored != null) {
         definition.over(fromRecord(stored));
       }

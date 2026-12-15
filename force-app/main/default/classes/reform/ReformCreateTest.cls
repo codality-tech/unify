@@ -14,7 +14,7 @@ private class ReformCreateTest {
 
   private static void store(String apiName, String objectName, String elements) {
     ReformBlueprints.use(
-      new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = apiName, DeveloperName = apiName, Sobject_Name__c = objectName, Elements__c = elements) }
+      new List<Blueprint__mdt>{ new Blueprint__mdt(MasterLabel = apiName, DeveloperName = apiName, Sobject_Name__c = objectName, Elements__c = elements) }
     );
   }
 

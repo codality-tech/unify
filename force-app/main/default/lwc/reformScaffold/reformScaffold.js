@@ -14,7 +14,7 @@ const WAIT_TRIES = 30;
  * the person saves the structure under a name; then a Reform Navigator can show it by that name,
  * and it can be edited: filters, labels, stored blueprints over its nodes, actions.
  *
- * Saving deploys a Reform_Blueprint__mdt record, so the screen waits until it is stored. An org that
+ * Saving deploys a Blueprint__mdt record, so the screen waits until it is stored. An org that
  * does not let Unify deploy metadata gets the record as a file to deploy instead.
  */
 export default class ReformScaffold extends LightningElement {

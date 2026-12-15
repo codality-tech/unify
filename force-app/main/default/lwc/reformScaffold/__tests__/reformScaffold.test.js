@@ -18,7 +18,7 @@ const ACCOUNTS = JSON.stringify({
     edges: []
 });
 
-const SENT = { name: 'accounts_around', jobId: '0Af000000000001AAA', fileName: 'customMetadata/Reform_Blueprint.accounts_around.md-meta.xml', file: '<CustomMetadata/>' };
+const SENT = { name: 'accounts_around', jobId: '0Af000000000001AAA', fileName: 'customMetadata/Blueprint.accounts_around.md-meta.xml', file: '<CustomMetadata/>' };
 
 // The builder waits between questions; each turn lets the wait run out and the question be answered.
 async function waitTurns(turns) {
@@ -157,7 +157,7 @@ describe('c-reform-scaffold', () => {
 
         expect(isStored).not.toHaveBeenCalled();
         expect(find(element, 'refusal').textContent).toBe('Not allowed here');
-        expect(find(element, 'file-name').textContent).toBe('customMetadata/Reform_Blueprint.accounts_around.md-meta.xml');
+        expect(find(element, 'file-name').textContent).toBe('customMetadata/Blueprint.accounts_around.md-meta.xml');
         expect(find(element, 'file').value).toBe('<CustomMetadata/>');
     });
 

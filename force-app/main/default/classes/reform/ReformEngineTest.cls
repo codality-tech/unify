@@ -313,9 +313,9 @@ private class ReformEngineTest {
   @IsTest
   static void aLookupWithATableToPickFromNamesItInTheForm() {
     ReformBlueprints.use(
-      new List<Reform_Blueprint__mdt>{
-        new Reform_Blueprint__mdt(MasterLabel = 'companies', DeveloperName = 'companies', Sobject_Name__c = 'Account'),
-        new Reform_Blueprint__mdt(MasterLabel = 'users', DeveloperName = 'users', Sobject_Name__c = 'User')
+      new List<Blueprint__mdt>{
+        new Blueprint__mdt(MasterLabel = 'companies', DeveloperName = 'companies', Sobject_Name__c = 'Account'),
+        new Blueprint__mdt(MasterLabel = 'users', DeveloperName = 'users', Sobject_Name__c = 'User')
       }
     );
     String person =

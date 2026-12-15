@@ -1,7 +1,7 @@
 /**
  * The application the Unify solutions run on: the package's own entry point to the Injectify
  * framework. What belongs to the package is registered here (the query and domain classes for stored
- * blueprints, Reform_Blueprint__mdt, and the ready-made rollup handler for the sample objects), so nothing in the package
+ * blueprints, Blueprint__mdt, and the ready-made rollup handler for the sample objects), so nothing in the package
  * depends on a class of the org it is installed in.
  *
  * An org wires its own objects in its own entry point; RollupHandler says how.
@@ -13,8 +13,8 @@ public class Unify {
         s = inj.Application.make(
           null, // the framework's default scheme
           new Map<Type, Type>(), // no services
-          new Map<Type, Type>{ Reform_Blueprint__mdt.class => ReformBlueprintQuery.class }, // queries
-          new Map<Type, Type>{ Reform_Blueprint__mdt.class => ReformBlueprints.class }, // domains
+          new Map<Type, Type>{ Blueprint__mdt.class => ReformBlueprintQuery.class }, // queries
+          new Map<Type, Type>{ Blueprint__mdt.class => ReformBlueprints.class }, // domains
           new Map<Type, Type>{
             // triggers
             Rollup_Sample_Child__c.class => RollupHandler.class,

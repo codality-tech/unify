@@ -36,8 +36,8 @@ private class ReformApiTest {
   @IsTest
   static void aStoredBlueprintIsUsedByName() {
     ReformBlueprints.use(
-      new List<Reform_Blueprint__mdt>{
-        new Reform_Blueprint__mdt(
+      new List<Blueprint__mdt>{
+        new Blueprint__mdt(
           MasterLabel = 'People',
           DeveloperName = 'people',
           Sobject_Name__c = 'Contact',
@@ -58,9 +58,9 @@ private class ReformApiTest {
   static void aNavigatorAsksForItsStructureByName() {
     String written = '{"nodes":{"people":{"blueprint":{"sobjectName":"Contact"}}},"edges":[]}';
     ReformBlueprints.use(
-      new List<Reform_Blueprint__mdt>{
-        new Reform_Blueprint__mdt(MasterLabel = 'Explore', DeveloperName = 'explore', Sobject_Name__c = 'Account', Structure__c = written),
-        new Reform_Blueprint__mdt(MasterLabel = 'Plain', DeveloperName = 'plain', Sobject_Name__c = 'Account')
+      new List<Blueprint__mdt>{
+        new Blueprint__mdt(MasterLabel = 'Explore', DeveloperName = 'explore', Sobject_Name__c = 'Account', Structure__c = written),
+        new Blueprint__mdt(MasterLabel = 'Plain', DeveloperName = 'plain', Sobject_Name__c = 'Account')
       }
     );
 

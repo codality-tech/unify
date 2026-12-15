@@ -51,7 +51,7 @@ public with sharing class ReformApi {
   public static String structure(String name) {
     try {
       String wanted = name?.trim();
-      Reform_Blueprint__mdt stored = String.isBlank(wanted) ? null : ReformBlueprints.stored(new Set<String>{ wanted }).get(wanted.toLowerCase());
+      Blueprint__mdt stored = String.isBlank(wanted) ? null : ReformBlueprints.stored(new Set<String>{ wanted }).get(wanted.toLowerCase());
       if (stored == null) {
         throw new ReformEngine.ReformException('There is no stored blueprint named ' + name);
       }
@@ -111,7 +111,7 @@ public with sharing class ReformApi {
 
   /**
    * Stores a structure under a new name, for a navigator to use and a person to edit: sends it to be
-   * deployed as a Reform_Blueprint__mdt record (see ReformScaffold.save).
+   * deployed as a Blueprint__mdt record (see ReformScaffold.save).
    */
   @AuraEnabled
   public static ReformScaffold.Saved saveStructure(String apiName, String objectName, String structure) {

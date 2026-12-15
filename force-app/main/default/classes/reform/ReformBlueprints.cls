@@ -1,5 +1,5 @@
 /**
- * Stored blueprints: the org's Reform_Blueprint__mdt records. A blueprint is metadata, so it deploys
+ * Stored blueprints: the org's Blueprint__mdt records. A blueprint is metadata, so it deploys
  * with the code it describes and nothing runs when it is saved. Its checks run in three places:
  * - problems(), which an org calls from a test of its own, so a blueprint that does not resolve
  *   fails the deployment that brings it (a test in this package does not run in the org's deploys);
@@ -11,14 +11,14 @@
 global class ReformBlueprints extends inj.BaseDomain {
   // Blueprints a test holds in memory instead of the org's records (a test cannot insert metadata).
   @TestVisible
-  private static List<Reform_Blueprint__mdt> held;
+  private static List<Blueprint__mdt> held;
 
   global ReformBlueprints() {
     super();
   }
 
-  public ReformBlueprints(List<Reform_Blueprint__mdt> records) {
-    super(Unify.s.model(Reform_Blueprint__mdt.SObjectType), records);
+  public ReformBlueprints(List<Blueprint__mdt> records) {
+    super(Unify.s.model(Blueprint__mdt.SObjectType), records);
   }
 
   /**
@@ -26,8 +26,8 @@ global class ReformBlueprints extends inj.BaseDomain {
    * org's. Each call adds to what is held.
    */
   @TestVisible
-  private static void use(List<Reform_Blueprint__mdt> blueprints) {
-    held = held ?? new List<Reform_Blueprint__mdt>();
+  private static void use(List<Blueprint__mdt> blueprints) {
+    held = held ?? new List<Blueprint__mdt>();
     held.addAll(blueprints);
   }
 
@@ -35,22 +35,22 @@ global class ReformBlueprints extends inj.BaseDomain {
    * The stored blueprints with these names, keyed by name in lower case. Where an installed package
    * and the org both hold a blueprint by one name, the org's own is the one found.
    */
-  public static Map<String, Reform_Blueprint__mdt> stored(Set<String> apiNames) {
+  public static Map<String, Blueprint__mdt> stored(Set<String> apiNames) {
     Set<String> wanted = new Set<String>();
     for (String name : apiNames) {
       if (String.isNotBlank(name)) {
         wanted.add(name.trim().toLowerCase());
       }
     }
-    Map<String, Reform_Blueprint__mdt> byName = new Map<String, Reform_Blueprint__mdt>();
+    Map<String, Blueprint__mdt> byName = new Map<String, Blueprint__mdt>();
     if (wanted.isEmpty()) {
       return byName;
     }
-    List<Reform_Blueprint__mdt> found = held;
+    List<Blueprint__mdt> found = held;
     if (found == null) {
-      found = (List<Reform_Blueprint__mdt>) ((ReformBlueprintQuery) Unify.s.qf().make(Reform_Blueprint__mdt.SObjectType)).named(wanted).run();
+      found = (List<Blueprint__mdt>) ((ReformBlueprintQuery) Unify.s.qf().make(Blueprint__mdt.SObjectType)).named(wanted).run();
     }
-    for (Reform_Blueprint__mdt blueprint : found) {
+    for (Blueprint__mdt blueprint : found) {
       String key = blueprint.DeveloperName?.toLowerCase();
       if (!wanted.contains(key)) {
         continue;
@@ -63,11 +63,11 @@ global class ReformBlueprints extends inj.BaseDomain {
   }
 
   /** Every stored blueprint. */
-  private static List<Reform_Blueprint__mdt> everyStored() {
+  private static List<Blueprint__mdt> everyStored() {
     if (held != null) {
       return held;
     }
-    return (List<Reform_Blueprint__mdt>) Unify.s.qf().make(Reform_Blueprint__mdt.SObjectType).run();
+    return (List<Blueprint__mdt>) Unify.s.qf().make(Blueprint__mdt.SObjectType).run();
   }
 
   /**
@@ -78,7 +78,7 @@ global class ReformBlueprints extends inj.BaseDomain {
    */
   global static Map<String, List<String>> problems() {
     Map<String, List<String>> found = new Map<String, List<String>>();
-    for (Reform_Blueprint__mdt blueprint : everyStored()) {
+    for (Blueprint__mdt blueprint : everyStored()) {
       List<String> wrong = problemsOf(blueprint);
       if (!wrong.isEmpty()) {
         String name = String.isBlank(blueprint.NamespacePrefix) ? blueprint.DeveloperName : blueprint.NamespacePrefix + '__' + blueprint.DeveloperName;
@@ -98,7 +98,7 @@ global class ReformBlueprints extends inj.BaseDomain {
   }
 
   /** What is wrong with one blueprint: its object, fields, rules, merge fields, columns and structure. */
-  public static List<String> problemsOf(Reform_Blueprint__mdt blueprint) {
+  public static List<String> problemsOf(Blueprint__mdt blueprint) {
     List<String> found = ReformPlan.compile(ReformDefinition.fromRecord(blueprint)).allProblems();
     found.addAll(structureProblems(blueprint.Structure__c));
     return found;
@@ -144,7 +144,7 @@ global class ReformBlueprints extends inj.BaseDomain {
     if (named.isEmpty()) {
       return found;
     }
-    Map<String, Reform_Blueprint__mdt> there = stored(named);
+    Map<String, Blueprint__mdt> there = stored(named);
     for (String name : named) {
       if (!there.containsKey(name.toLowerCase())) {
         found.add('Structure names the blueprint ' + name + ', and none is stored by that name');

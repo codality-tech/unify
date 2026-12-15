@@ -2,7 +2,7 @@
  * A navigator's structure worked out from the schema: name an object and it draws that object, the
  * records it looks up to and the records that look up to it, a step or two out, each with a
  * blueprint made from its own fields. It is a starting point: save it as a stored structure (save,
- * which deploys a Reform_Blueprint__mdt record), then edit it, add filters and actions, or lay stored
+ * which deploys a Blueprint__mdt record), then edit it, add filters and actions, or lay stored
  * blueprints over its nodes.
  *
  * What it takes, to keep the picture small and useful:
@@ -106,15 +106,15 @@ public with sharing class ReformScaffold {
     if (!ReformBlueprints.stored(new Set<String>{ wanted }).isEmpty()) {
       throw new ReformEngine.ReformException('A blueprint named ' + wanted + ' is already stored');
     }
-    Reform_Blueprint__mdt record = new Reform_Blueprint__mdt(DeveloperName = wanted, MasterLabel = wanted, Sobject_Name__c = objectName, Structure__c = structure);
+    Blueprint__mdt record = new Blueprint__mdt(DeveloperName = wanted, MasterLabel = wanted, Sobject_Name__c = objectName, Structure__c = structure);
     List<String> wrong = ReformBlueprints.problemsOf(record);
     if (!wrong.isEmpty()) {
       throw new ReformEngine.ReformException('The structure was not saved: ' + String.join(wrong, '; '));
     }
 
     Map<SObjectField, String> values = new Map<SObjectField, String>{
-      Reform_Blueprint__mdt.Sobject_Name__c => objectName,
-      Reform_Blueprint__mdt.Structure__c => structure
+      Blueprint__mdt.Sobject_Name__c => objectName,
+      Blueprint__mdt.Structure__c => structure
     };
     Saved saved = new Saved();
     saved.name = wanted;
@@ -151,7 +151,7 @@ public with sharing class ReformScaffold {
   }
 
   // The type as metadata names it: with the package's namespace where it has one.
-  private static final String TYPE_NAME = String.valueOf(Reform_Blueprint__mdt.SObjectType).removeEnd('__mdt');
+  private static final String TYPE_NAME = String.valueOf(Blueprint__mdt.SObjectType).removeEnd('__mdt');
 
   /** Sends metadata to be deployed; a test puts its own in, as a test cannot deploy. */
   public interface Deployer {

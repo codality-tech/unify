@@ -178,7 +178,7 @@ private class ReformPlanTest {
   }
 
   private static void store(String apiName, String objectName) {
-    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = apiName, DeveloperName = apiName, Sobject_Name__c = objectName) });
+    ReformBlueprints.use(new List<Blueprint__mdt>{ new Blueprint__mdt(MasterLabel = apiName, DeveloperName = apiName, Sobject_Name__c = objectName) });
   }
 
   private static String problemsOf(ReformPlan.Part part) {
@@ -231,8 +231,8 @@ private class ReformPlanTest {
   static void aStoredBlueprintWhosePickCannotFillTheLookupHasAProblem() {
     store('people', 'Contact');
     ReformBlueprints.use(
-      new List<Reform_Blueprint__mdt>{
-        new Reform_Blueprint__mdt(
+      new List<Blueprint__mdt>{
+        new Blueprint__mdt(
           MasterLabel = 'deals',
           DeveloperName = 'deals',
           Sobject_Name__c = 'Opportunity',

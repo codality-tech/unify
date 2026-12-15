@@ -76,7 +76,7 @@ private class ReformDefinitionTest {
 
   @IsTest
   static void storedJsonThatCannotBeReadBecomesProblems() {
-    Reform_Blueprint__mdt stored = new Reform_Blueprint__mdt(
+    Blueprint__mdt stored = new Blueprint__mdt(
       DeveloperName = 'broken',
       Sobject_Name__c = 'Account',
       Label__c = 'Customer',
@@ -137,7 +137,7 @@ private class ReformDefinitionTest {
 
   @IsTest
   static void aSentDefinitionCanForbidWhatAStoredOneAllows() {
-    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = 'people', DeveloperName = 'people', Sobject_Name__c = 'Contact') });
+    ReformBlueprints.use(new List<Blueprint__mdt>{ new Blueprint__mdt(MasterLabel = 'people', DeveloperName = 'people', Sobject_Name__c = 'Contact') });
 
     ReformDefinition laid = ReformDefinition.resolve(
       new Map<String, Object>{ 'name' => 'people', 'createable' => false, 'updateable' => false, 'deleteable' => false }

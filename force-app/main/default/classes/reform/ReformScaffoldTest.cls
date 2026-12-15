@@ -88,8 +88,8 @@ private class ReformScaffoldTest {
     }
   }
 
-  private static final String TYPE_NAME = String.valueOf(Reform_Blueprint__mdt.SObjectType).removeEnd('__mdt');
-  private static final String STRUCTURE_FIELD = Reform_Blueprint__mdt.Structure__c.getDescribe().getName();
+  private static final String TYPE_NAME = String.valueOf(Blueprint__mdt.SObjectType).removeEnd('__mdt');
+  private static final String STRUCTURE_FIELD = Blueprint__mdt.Structure__c.getDescribe().getName();
 
   private static String refusalOf(String apiName, String structure) {
     try {
@@ -103,7 +103,7 @@ private class ReformScaffoldTest {
 
   @IsTest
   static void aStructureIsSentToBeDeployedUnderANewName() {
-    ReformBlueprints.use(new List<Reform_Blueprint__mdt>());
+    ReformBlueprints.use(new List<Blueprint__mdt>());
     Recorder deploying = new Recorder();
     ReformScaffold.deployer = deploying;
     String drawn = ReformApi.scaffold('Account', 1);
@@ -121,7 +121,7 @@ private class ReformScaffoldTest {
       values.put(value.field, value.value);
     }
     Assert.areEqual(drawn, values.get(STRUCTURE_FIELD));
-    Assert.areEqual('Account', values.get(Reform_Blueprint__mdt.Sobject_Name__c.getDescribe().getName()));
+    Assert.areEqual('Account', values.get(Blueprint__mdt.Sobject_Name__c.getDescribe().getName()));
 
     // The same record as a file, for a project's source.
     Assert.areEqual('customMetadata/' + TYPE_NAME + '.accounts_around.md-meta.xml', saved.fileName);
@@ -131,7 +131,7 @@ private class ReformScaffoldTest {
     // It is stored once the deployment is done, and a navigator can then use it by name.
     Assert.isFalse(ReformApi.isStored('accounts_around'), 'not yet: the deployment finishes later');
     ReformBlueprints.use(
-      new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = 'accounts_around', DeveloperName = 'accounts_around', Sobject_Name__c = 'Account', Structure__c = drawn) }
+      new List<Blueprint__mdt>{ new Blueprint__mdt(MasterLabel = 'accounts_around', DeveloperName = 'accounts_around', Sobject_Name__c = 'Account', Structure__c = drawn) }
     );
     Assert.isTrue(ReformApi.isStored('Accounts_Around'));
     Assert.areEqual(drawn, ReformApi.structure('accounts_around'));
@@ -140,7 +140,7 @@ private class ReformScaffoldTest {
 
   @IsTest
   static void aNameTakenOrNotAnApiNameIsRefused() {
-    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = 'taken', DeveloperName = 'taken', Sobject_Name__c = 'Account') });
+    ReformBlueprints.use(new List<Blueprint__mdt>{ new Blueprint__mdt(MasterLabel = 'taken', DeveloperName = 'taken', Sobject_Name__c = 'Account') });
     Recorder deploying = new Recorder();
     ReformScaffold.deployer = deploying;
     String drawn = ReformApi.scaffold('Account', 1);
@@ -155,7 +155,7 @@ private class ReformScaffoldTest {
 
   @IsTest
   static void aStructureThatDoesNotResolveIsNotSent() {
-    ReformBlueprints.use(new List<Reform_Blueprint__mdt>());
+    ReformBlueprints.use(new List<Blueprint__mdt>());
     Recorder deploying = new Recorder();
     ReformScaffold.deployer = deploying;
 
@@ -167,7 +167,7 @@ private class ReformScaffoldTest {
 
   @IsTest
   static void anOrgThatRefusesTheDeploymentGivesTheFileInstead() {
-    ReformBlueprints.use(new List<Reform_Blueprint__mdt>());
+    ReformBlueprints.use(new List<Blueprint__mdt>());
     Recorder deploying = new Recorder();
     deploying.refusal = 'Apex in this package may not deploy metadata here';
     ReformScaffold.deployer = deploying;
@@ -182,7 +182,7 @@ private class ReformScaffoldTest {
 
   @IsTest
   static void onlyAPersonWhoMayCustomizeTheApplicationSaves() {
-    ReformBlueprints.use(new List<Reform_Blueprint__mdt>());
+    ReformBlueprints.use(new List<Blueprint__mdt>());
     Recorder deploying = new Recorder();
     ReformScaffold.deployer = deploying;
     String drawn = ReformApi.scaffold('Account', 1);

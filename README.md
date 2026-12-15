@@ -13,7 +13,7 @@ Names written as text (in a rule, a plan, a format, a blueprint or a filter) are
 
 | Solution | What an org calls or uses |
 | --- | --- |
-| Reform | The components `reformPanel`, `reformNavigator`, `reformScaffold` and `reformShowcase`, `Reform_Blueprint__mdt` records, and `ReformBlueprints.problems` and `ReformBlueprints.problemsOf` for an org's own checks |
+| Reform | The components `reformPanel`, `reformNavigator`, `reformScaffold` and `reformShowcase`, `Blueprint__mdt` records, and `ReformBlueprints.problems` and `ReformBlueprints.problemsOf` for an org's own checks |
 | Rollup | `RollupHandler`, `Rollups.changed`, `Rollups.guardDelete`, `Rollups.recalculate`, `Rollups.sweep`, `RollupJobs.Nightly`, and `Rollup_Rule__mdt` records |
 | Clone | `Cloner.copy`, the flow action `CloneAction`, and `Clone_Step__mdt` records |
 | Import | `Importer.load`, `Importer.check`, `ImportResult`, the component `importPanel`, and `Import_Format__mdt` records with their columns |
@@ -61,11 +61,11 @@ A blueprint names an object and lists:
 }
 ```
 
-A blueprint is stored as a `Reform_Blueprint__mdt` record, sent by a component, or both: a component that sends `{ "name": "deal_form" }` plus a few keys of its own gets the stored blueprint with those keys laid over it.
+A blueprint is stored as a `Blueprint__mdt` record, sent by a component, or both: a component that sends `{ "name": "deal_form" }` plus a few keys of its own gets the stored blueprint with those keys laid over it.
 
 ### Stored blueprints are metadata
 
-From version 0.5.0 a stored blueprint is a custom metadata record, `Reform_Blueprint__mdt` (`unif__Reform_Blueprint__mdt` in a subscriber org), not a data record. It lives in the org's source beside the objects it describes, deploys with them, reaches every sandbox, and can ship in the org's own package. Its name is the record's name (`DeveloperName`): a letter first, at most 40 letters, digits and underscores, no two underscores together and none at the end. Names are matched in any case. The fields are the keys above: `Sobject_Name__c`, `Label__c`, `Label_Plural__c`, `Naming_Field__c`, `Icon_Name__c`, `Record_Type_Developer_Name__c`, and the JSON of `Elements__c`, `Columns__c` and, for a navigator, `Structure__c`. In source, `customMetadata/unif__Reform_Blueprint.deal_form.md-meta.xml`:
+From version 0.5.0 a stored blueprint is a custom metadata record, `Blueprint__mdt` (`unif__Blueprint__mdt` in a subscriber org), not a data record. It lives in the org's source beside the objects it describes, deploys with them, reaches every sandbox, and can ship in the org's own package. Its name is the record's name (`DeveloperName`): a letter first, at most 40 letters, digits and underscores, no two underscores together and none at the end. Names are matched in any case. The fields are the keys above: `Sobject_Name__c`, `Label__c`, `Label_Plural__c`, `Naming_Field__c`, `Icon_Name__c`, `Record_Type_Developer_Name__c`, and the JSON of `Elements__c`, `Columns__c` and, for a navigator, `Structure__c`. In source, `customMetadata/unif__Blueprint.deal_form.md-meta.xml`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -280,7 +280,7 @@ To keep the picture small and useful, the scaffold:
 - leaves out audit and system lookups (created by, owner, record type), lookups that point at several kinds of record, and history, share, feed and change-event objects;
 - takes only what the person can see.
 
-Nothing is stored until the person saves it under a name (`saveStructure`). Saving checks the structure as `problems()` would, refuses a name already taken, and deploys a `Reform_Blueprint__mdt` record through the Apex Metadata API (`Metadata.Operations.enqueueDeployment`). The deployment finishes a few seconds later; the component waits for it (`isStored`) and then says it is saved, or, after a minute, where to look (Setup, Deployment Status). Then a `c-reform-navigator` can show it by that name, and it can be edited: filters, labels, stored blueprints over its nodes, actions. To keep it in source, retrieve it like any other change made in Setup: `sf project retrieve start --metadata CustomMetadata:unif__Reform_Blueprint.accounts_around`. An org that does not let Unify deploy metadata from Apex refuses the deployment; the component then shows why and the record as a file, to add to the org's project and deploy. Unify has not been through Salesforce's security review, and such a package may deploy metadata from Apex only where the org turns on Deploy Metadata from Non-Certified Package Versions via Apex (Setup, Apex Settings). It is a starting point, not a finished design. `ReformScaffoldTest` draws Account.
+Nothing is stored until the person saves it under a name (`saveStructure`). Saving checks the structure as `problems()` would, refuses a name already taken, and deploys a `Blueprint__mdt` record through the Apex Metadata API (`Metadata.Operations.enqueueDeployment`). The deployment finishes a few seconds later; the component waits for it (`isStored`) and then says it is saved, or, after a minute, where to look (Setup, Deployment Status). Then a `c-reform-navigator` can show it by that name, and it can be edited: filters, labels, stored blueprints over its nodes, actions. To keep it in source, retrieve it like any other change made in Setup: `sf project retrieve start --metadata CustomMetadata:unif__Blueprint.accounts_around`. An org that does not let Unify deploy metadata from Apex refuses the deployment; the component then shows why and the record as a file, to add to the org's project and deploy. Unify has not been through Salesforce's security review, and such a package may deploy metadata from Apex only where the org turns on Deploy Metadata from Non-Certified Package Versions via Apex (Setup, Apex Settings). It is a starting point, not a finished design. `ReformScaffoldTest` draws Account.
 
 ### What the framework does here
 
