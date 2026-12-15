@@ -115,21 +115,53 @@ private class ClonePlanTest {
     );
   }
 
+  /**
+   * A user on the running user's profile who may read and edit the sample parent's fields. Where the
+   * profile has no access to them (a fresh org, a package build), a field is left out for that.
+   */
+  private static User sampleEditor() {
+    User made = new User(
+      ProfileId = UserInfo.getProfileId(),
+      LastName = 'Editor',
+      Alias = 'editor',
+      Email = 'editor@clone.example.com',
+      Username = 'editor.' + UserInfo.getOrganizationId() + '.' + System.now().getTime() + '@clone.example.com',
+      TimeZoneSidKey = 'GMT',
+      LocaleSidKey = 'en_US',
+      EmailEncodingKey = 'UTF-8',
+      LanguageLocaleKey = 'en_US'
+    );
+    insert made;
+    PermissionSet granted = new PermissionSet(Name = 'Clone_Plan_Test', Label = 'Clone Plan Test');
+    insert granted;
+    String parent = String.valueOf(Rollup_Sample_Parent__c.SObjectType);
+    List<FieldPermissions> fields = new List<FieldPermissions>();
+    for (SObjectField field : new List<SObjectField>{ Rollup_Sample_Parent__c.Child_Count__c, Rollup_Sample_Parent__c.Kinds__c, Rollup_Sample_Parent__c.Code__c }) {
+      fields.add(new FieldPermissions(ParentId = granted.Id, SobjectType = parent, Field = parent + '.' + field.getDescribe().getName(), PermissionsRead = true, PermissionsEdit = true));
+    }
+    insert fields;
+    insert new PermissionSetAssignment(AssigneeId = made.Id, PermissionSetId = granted.Id);
+    return made;
+  }
+
   @IsTest
   static void aCopyTakesWhatCanBeFilledInOnANewRecord() {
-    ClonePlan plan = ClonePlan.compile(
-      'Blueprint',
-      new List<CloneStep>{ new CloneStep('Blueprint').copying(Reform_Blueprint__c.SObjectType).leavingOut(new Set<SObjectField>{ Reform_Blueprint__c.Label__c }) }
-    );
-    Set<SObjectField> copied = plan.root.copiedFields();
+    Set<SObjectField> copied;
+    System.runAs(sampleEditor()) {
+      ClonePlan plan = ClonePlan.compile(
+        'Parent',
+        new List<CloneStep>{ new CloneStep('Parent').copying(Rollup_Sample_Parent__c.SObjectType).leavingOut(new Set<SObjectField>{ Rollup_Sample_Parent__c.Kinds__c }) }
+      );
+      copied = plan.root.copiedFields();
+    }
 
-    Assert.isTrue(copied.contains(Reform_Blueprint__c.Name));
-    Assert.isTrue(copied.contains(Reform_Blueprint__c.Sobject_Name__c));
-    Assert.isFalse(copied.contains(Reform_Blueprint__c.Label__c), 'left out by the step');
-    Assert.isFalse(copied.contains(Reform_Blueprint__c.Api_Name__c), 'a field that must be unique cannot be copied');
-    Assert.isFalse(copied.contains(Reform_Blueprint__c.OwnerId), 'the copy belongs to whoever makes it');
-    Assert.isFalse(copied.contains(Reform_Blueprint__c.Id));
-    Assert.isFalse(copied.contains(Reform_Blueprint__c.CreatedDate));
+    Assert.isTrue(copied.contains(Rollup_Sample_Parent__c.Name));
+    Assert.isTrue(copied.contains(Rollup_Sample_Parent__c.Child_Count__c));
+    Assert.isFalse(copied.contains(Rollup_Sample_Parent__c.Kinds__c), 'left out by the step');
+    Assert.isFalse(copied.contains(Rollup_Sample_Parent__c.Code__c), 'a field that must be unique cannot be copied');
+    Assert.isFalse(copied.contains(Rollup_Sample_Parent__c.OwnerId), 'the copy belongs to whoever makes it');
+    Assert.isFalse(copied.contains(Rollup_Sample_Parent__c.Id));
+    Assert.isFalse(copied.contains(Rollup_Sample_Parent__c.CreatedDate));
   }
 
   @IsTest

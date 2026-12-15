@@ -9,8 +9,8 @@ private class UnifyTest {
 
   @IsTest
   static void storedBlueprintsHaveTheirQueryAndDomainClasses() {
-    Assert.isInstanceOfType(Unify.s.qf().make(Reform_Blueprint__c.SObjectType), ReformBlueprintQuery.class);
-    Assert.isInstanceOfType(Unify.s.df().make(Reform_Blueprint__c.SObjectType), ReformBlueprints.class);
+    Assert.isInstanceOfType(Unify.s.qf().make(Reform_Blueprint__mdt.SObjectType), ReformBlueprintQuery.class);
+    Assert.isInstanceOfType(Unify.s.df().make(Reform_Blueprint__mdt.SObjectType), ReformBlueprints.class);
   }
 
   @IsTest

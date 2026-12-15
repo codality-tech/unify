@@ -13,7 +13,7 @@ Names written as text (in a rule, a plan, a format, a blueprint or a filter) are
 
 | Solution | What an org calls or uses |
 | --- | --- |
-| Reform | The components `reformPanel`, `reformNavigator` and `reformShowcase`, and `Reform_Blueprint__c` records |
+| Reform | The components `reformPanel`, `reformNavigator`, `reformScaffold` and `reformShowcase`, `Reform_Blueprint__mdt` records, and `ReformBlueprints.problems` and `ReformBlueprints.problemsOf` for an org's own checks |
 | Rollup | `RollupHandler`, `Rollups.changed`, `Rollups.guardDelete`, `Rollups.recalculate`, `Rollups.sweep`, `RollupJobs.Nightly`, and `Rollup_Rule__mdt` records |
 | Clone | `Cloner.copy`, the flow action `CloneAction`, and `Clone_Step__mdt` records |
 | Import | `Importer.load`, `Importer.check`, `ImportResult`, the component `importPanel`, and `Import_Format__mdt` records with their columns |
@@ -61,9 +61,47 @@ A blueprint names an object and lists:
 }
 ```
 
-A blueprint is stored in a `Reform_Blueprint__c` record, sent by a component, or both: a component that sends `{ "name": "deal_form" }` plus a few keys of its own gets the stored blueprint with those keys laid over it.
+A blueprint is stored as a `Reform_Blueprint__mdt` record, sent by a component, or both: a component that sends `{ "name": "deal_form" }` plus a few keys of its own gets the stored blueprint with those keys laid over it.
 
-For coding agents, [skills/reform-blueprints](skills/reform-blueprints/SKILL.md) is a skill for designing blueprints and structures, with what goes wrong without an error. Its script checks a bundle offline, then writes the Apex that stores it, with a dry run that saves through Reform's own check, checks each edge against the org's schema and rolls back. In Claude Code, the repository is a plugin marketplace: `/plugin marketplace add codality-tech/unify`, then `/plugin install unify@unify`.
+### Stored blueprints are metadata
+
+From version 0.5.0 a stored blueprint is a custom metadata record, `Reform_Blueprint__mdt` (`unif__Reform_Blueprint__mdt` in a subscriber org), not a data record. It lives in the org's source beside the objects it describes, deploys with them, reaches every sandbox, and can ship in the org's own package. Its name is the record's name (`DeveloperName`): a letter first, at most 40 letters, digits and underscores, no two underscores together and none at the end. Names are matched in any case. The fields are the keys above: `Sobject_Name__c`, `Label__c`, `Label_Plural__c`, `Naming_Field__c`, `Icon_Name__c`, `Record_Type_Developer_Name__c`, and the JSON of `Elements__c`, `Columns__c` and, for a navigator, `Structure__c`. In source, `customMetadata/unif__Reform_Blueprint.deal_form.md-meta.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>deal_form</label>
+    <protected>false</protected>
+    <values>
+        <field>unif__Sobject_Name__c</field>
+        <value xsi:type="xsd:string">Opportunity</value>
+    </values>
+    <values>
+        <field>unif__Elements__c</field>
+        <value xsi:type="xsd:string">[{"field":{"name":"Name"}},{"field":{"name":"Amount"}}]</value>
+    </values>
+</CustomMetadata>
+```
+
+Nothing runs when metadata is deployed, so nothing checks a blueprint then. Give the org a test of its own that does, and every deployment that runs the org's tests fails on a blueprint that does not resolve, with the reason:
+
+```apex
+@IsTest
+private class BlueprintsTest {
+  @IsTest
+  static void everyBlueprintResolves() {
+    Assert.areEqual(new Map<String, List<String>>(), unif.ReformBlueprints.problems());
+  }
+}
+```
+
+`ReformBlueprints.problems()` checks every stored blueprint (its object, fields, rules, merge fields and columns, and the blueprints a structure names) and returns what is wrong with each, by name; a blueprint of another package is named `ns__Name`. A test in the package itself would not do: an org's deployments do not run an installed package's tests. A blueprint edited by hand in Setup is not checked until the org's tests next run; until then a part that cannot be drawn shows its reason on the form. `ReformBlueprints.problemsOf(definition)` checks a definition as a component sends it, laid over the stored blueprint it names.
+
+Metadata cannot hold an org's record Ids, so a lookup's `defaultValue` or `fixedValue` may name the record instead: `{ "field": { "name": "ProfileId", "hidden": true, "defaultValue": "Standard User" } }`. Reform finds the one record with that name in the object the lookup points at (the one `lookupTo` chose, or the first), at a query for each value written so, and a name that finds none or several is a problem with the element. An Id still works.
+
+Reform reads a blueprint with a query, which counts against the transaction's queries: `getAll()` would cut its long text off at 255 characters.
+
+For coding agents, [skills/reform-blueprints](skills/reform-blueprints/SKILL.md) is a skill for designing blueprints and structures, with what goes wrong without an error. Its script checks a bundle offline, writes the blueprints as metadata files to deploy, and writes the Apex that checks them once deployed: Reform's own checks, each edge against the org's schema, and what the navigator will send. In Claude Code, the repository is a plugin marketplace: `/plugin marketplace add codality-tech/unify`, then `/plugin install unify@unify`.
 
 ### A lookup that makes its record
 
@@ -113,7 +151,7 @@ Some lookups can point at more than one object: a task's `WhoId` (a contact or a
 { "field": { "name": "WhoId", "lookupTo": "Lead" } }
 ```
 
-The name is checked when the blueprint is saved: it must be one of the objects the lookup points at, in any case, with or without a namespace.
+The name is checked with the blueprint (`ReformBlueprints.problems()`, and on the form): it must be one of the objects the lookup points at, in any case, with or without a namespace.
 
 ### A lookup chosen from a table
 
@@ -242,7 +280,7 @@ To keep the picture small and useful, the scaffold:
 - leaves out audit and system lookups (created by, owner, record type), lookups that point at several kinds of record, and history, share, feed and change-event objects;
 - takes only what the person can see.
 
-Nothing is stored until the person saves it under a name (`saveStructure`, which refuses a name already taken). Then a `c-reform-navigator` can show it by that name, and it can be edited: filters, labels, stored blueprints over its nodes, actions. It is a starting point, not a finished design. `ReformScaffoldTest` draws Account.
+Nothing is stored until the person saves it under a name (`saveStructure`). Saving checks the structure as `problems()` would, refuses a name already taken, and deploys a `Reform_Blueprint__mdt` record through the Apex Metadata API (`Metadata.Operations.enqueueDeployment`). The deployment finishes a few seconds later; the component waits for it (`isStored`) and then says it is saved, or, after a minute, where to look (Setup, Deployment Status). Then a `c-reform-navigator` can show it by that name, and it can be edited: filters, labels, stored blueprints over its nodes, actions. To keep it in source, retrieve it like any other change made in Setup: `sf project retrieve start --metadata CustomMetadata:unif__Reform_Blueprint.accounts_around`. An org that does not let Unify deploy metadata from Apex refuses the deployment; the component then shows why and the record as a file, to add to the org's project and deploy. Unify has not been through Salesforce's security review, and such a package may deploy metadata from Apex only where the org turns on Deploy Metadata from Non-Certified Package Versions via Apex (Setup, Apex Settings). It is a starting point, not a finished design. `ReformScaffoldTest` draws Account.
 
 ### What the framework does here
 
@@ -254,7 +292,7 @@ Nothing is stored until the person saves it under a name (`saveStructure`, which
 | `{!Account.Owner.Name}` in text, and columns across lookups | `model.path('Account.Owner.Name')`, then `path.getFieldValue(record)` |
 | Queries with exactly the fields in use, run as the user | `model.query()`, `fields().add(paths)`, `withSharing(true)` |
 | Saving and deleting as the user | `App.s.work().withSharing(true).track(record).apply()` and `purge` |
-| Stored blueprints, checked when saved | A registered query class and a domain class with a trigger hook |
+| Stored blueprints, read whole | A registered query class over the metadata type (a query, since `getAll()` cuts long text at 255 characters) |
 
 ### How it is put together
 
@@ -264,11 +302,11 @@ Nothing is stored until the person saves it under a name (`saveStructure`, which
 | `ReformPlan` | Checks a definition against the schema: fields, rules, merge fields, columns. Mistakes become problems that say where they are; nothing throws. |
 | `ReformEngine` | Computes a form or a page of a table from a plan, and saves and deletes. |
 | `ReformView` | What a component receives. |
-| `ReformApi` | The `@AuraEnabled` entry points: `form`, `table` and `tableWired` (each with an optional search term), `structure`, `remove`, `runAction`, `lensAllowed` and `recordAccess`, `scaffold` and `saveStructure`. |
+| `ReformApi` | The `@AuraEnabled` entry points: `form`, `table` and `tableWired` (each with an optional search term), `structure`, `remove`, `runAction`, `lensAllowed` and `recordAccess`, `scaffold`, `saveStructure` and `isStored`. |
 | `ReformActions` | Runs an action a stored structure writes on a node, for one record. |
 | `ReformLens` | What another user can do with records the asker can read. |
-| `ReformScaffold` | A structure worked out from the schema around one object, and saving it. |
-| `ReformBlueprints`, `ReformBlueprintQuery` | The domain and query classes for stored blueprints. A blueprint with a mistake cannot be saved. |
+| `ReformScaffold` | A structure worked out from the schema around one object, and saving it: checked, then deployed as metadata. |
+| `ReformBlueprints`, `ReformBlueprintQuery` | Stored blueprints: found by name, and checked (`problems`, `problemsOf`), with the query class that reads them. |
 
 ### Components
 
@@ -307,7 +345,7 @@ Not handled: a user whose default is the master and who has several other record
 
 ### Access
 
-A user of a Reform form or table needs the `Reform` permission set (`unif__Reform` in a subscriber org), from version 0.3.0. It grants the one thing the components need, access to the Apex class `ReformApi`, and nothing else. Assign it directly or put it in a permission set group with the org's own sets, so that a later version can add to it without the org's sets changing. Without it, the panel says "You do not have access to the Apex class named 'ReformApi'". An administrator never sees that message: Author Apex opens every class. The access lens also needs `Reform_Access_Lens`, which grants the custom permission of the same name; give it to administrators and architects, not to everyone. Saving a structure from `reformScaffold` needs more: it saves as the person, so they need create on Reform Blueprint (`unif__Reform_Blueprint__c`) and edit on its Structure field, which `Reform` does not grant. Anyone else is told "Access to entity 'unif__Reform_Blueprint__c' denied". Whoever can write a structure decides which actions run, so give that access to the people who design them. Checked with 0.3.0-14 as a Standard User holding only `unif__Reform`: the navigator showed a stored structure and ran Unify's copy and the org's flows (one of them calling the org's Apex); the save was refused.
+A user of a Reform form or table needs the `Reform` permission set (`unif__Reform` in a subscriber org), from version 0.3.0. It grants the one thing the components need, access to the Apex class `ReformApi`, and nothing else. Assign it directly or put it in a permission set group with the org's own sets, so that a later version can add to it without the org's sets changing. Without it, the panel says "You do not have access to the Apex class named 'ReformApi'". An administrator never sees that message: Author Apex opens every class. The access lens also needs `Reform_Access_Lens`, which grants the custom permission of the same name; give it to administrators and architects, not to everyone. Saving a structure from `reformScaffold` needs more: Customize Application, the permission that editing the record in Setup needs, from a profile or a permission set. Anyone else is told "Saving a structure needs the permission to customize the application, as editing it in Setup does". Whoever can write a structure decides which actions run. Reading a stored blueprint needs no permission. Checked with 0.3.0-14 as a Standard User holding only `unif__Reform`: the navigator showed a stored structure and ran Unify's copy and the org's flows (one of them calling the org's Apex).
 
 Reads and writes both run as the user. Reads apply sharing and field-level security, and a field or column the user cannot see is left out. Writes go through the framework's unit of work in user mode, so the platform refuses whatever the user may not do. Before that the engine checks the user's object and field permissions and their access to the record, so a refusal says what was refused, and it writes only the fields the blueprint names. A blueprint can also set `createable`, `updateable` or `deleteable` to `false`.
 
@@ -715,7 +753,7 @@ The share object is found by its name, and the field that names the record and t
 - The row cause is Manual unless you name another, such as an Apex sharing reason (`make(recordId, groupId, levels, 'Advisor__c')`). Manual is left off the row: a row saved without a cause is Manual.
 - `queryOf` and `queryTo` select the record, the user or group, the row cause and every access field, and return an `inj.IQuery`: add conditions or a limit before `run()`. A null row cause reads every cause. Where accounts are Public Read/Write, as in a new org, `AccountShare` holds no rows at all, not even the owner's.
 - `Shares.of(App.s.model(Account.SObjectType))` builds the queries through the org's own application, so its scheme runs them (an `inj.MockScheme` in a test). `Shares.of(Account.SObjectType)` uses `Unify.s`.
-- `Shares.GeneralException` is thrown for an object without a share object, an access field the share object does not have, a record of another object, and an Id that is neither a user nor a group. A custom object has a share object while its default access, inside the org or to external users, is Private or Public Read Only: `Reform_Blueprint__c` is Public Read/Write inside and Private outside, and has one. A detail object and an activity have none.
+- `Shares.GeneralException` is thrown for an object without a share object, an access field the share object does not have, a record of another object, and an Id that is neither a user nor a group. A custom object has a share object while its default access, inside the org or to external users, is Private or Public Read Only: `Rollup_Sample_Parent__c` is Public Read Only inside and Private outside, and has one. A detail object and an activity have none.
 
 `SharesTest` saves a Manual row on `Reform_Private_Sample__c` and reads it back by record, by group and by row cause. The scratch org has no namespace, so a share object found by name inside the package (`unif__Reform_Private_Sample__Share`) is proved only by a package build.
 

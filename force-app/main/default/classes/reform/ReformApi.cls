@@ -51,12 +51,12 @@ public with sharing class ReformApi {
   public static String structure(String name) {
     try {
       String wanted = name?.trim();
-      Reform_Blueprint__c stored = String.isBlank(wanted) ? null : ReformBlueprints.stored(new Set<String>{ wanted }).get(wanted.toLowerCase());
+      Reform_Blueprint__mdt stored = String.isBlank(wanted) ? null : ReformBlueprints.stored(new Set<String>{ wanted }).get(wanted.toLowerCase());
       if (stored == null) {
         throw new ReformEngine.ReformException('There is no stored blueprint named ' + name);
       }
       if (String.isBlank(stored.Structure__c)) {
-        throw new ReformEngine.ReformException('The blueprint ' + stored.Api_Name__c + ' has no structure');
+        throw new ReformEngine.ReformException('The blueprint ' + stored.DeveloperName + ' has no structure');
       }
       return stored.Structure__c;
     } catch (Exception failed) {
@@ -109,11 +109,24 @@ public with sharing class ReformApi {
     }
   }
 
-  /** Stores a structure under a new name, for a navigator to use and a person to edit. */
+  /**
+   * Stores a structure under a new name, for a navigator to use and a person to edit: sends it to be
+   * deployed as a Reform_Blueprint__mdt record (see ReformScaffold.save).
+   */
   @AuraEnabled
-  public static Id saveStructure(String apiName, String objectName, String structure) {
+  public static ReformScaffold.Saved saveStructure(String apiName, String objectName, String structure) {
     try {
       return ReformScaffold.save(apiName, objectName, structure);
+    } catch (Exception failed) {
+      throw surfaced(failed);
+    }
+  }
+
+  /** Whether a blueprint by this name is stored yet; not cached, as a builder asks until it is. */
+  @AuraEnabled
+  public static Boolean isStored(String apiName) {
+    try {
+      return ReformScaffold.isStored(apiName);
     } catch (Exception failed) {
       throw surfaced(failed);
     }

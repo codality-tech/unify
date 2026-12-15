@@ -6,7 +6,7 @@
 private class ReformActionsTest {
   // Unify's namespace as the org sees it, read from describe rather than the way the code reads it:
   // unif in a package build, blank where Unify is source.
-  private static final String NAMESPACE = Reform_Blueprint__c.SObjectType.getDescribe().getName().removeEnd('Reform_Blueprint__c').removeEnd('__');
+  private static final String NAMESPACE = Reform_Blueprint__mdt.SObjectType.getDescribe().getName().removeEnd('Reform_Blueprint__mdt').removeEnd('__');
 
   // Unify's own action is written as an org writes it, with Unify's namespace.
   private static void store(List<Object> actions) {
@@ -16,7 +16,7 @@ private class ReformActionsTest {
     String written = JSON.serialize(
       new Map<String, Object>{ 'start' => 'account', 'nodes' => new Map<String, Object>{ 'account' => new Map<String, Object>{ 'blueprint' => new Map<String, Object>{ 'sobjectName' => 'Account' }, 'actions' => all } } }
     );
-    insert new Reform_Blueprint__c(Name = 'Explore', Api_Name__c = 'explore', Sobject_Name__c = 'Account', Structure__c = written);
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = 'Explore', DeveloperName = 'explore', Sobject_Name__c = 'Account', Structure__c = written) });
     ClonePlans.use(new List<CloneStep>{ new CloneStep('Firm').copying(Account.SObjectType).suffixed(' (copy)') });
   }
 

@@ -151,10 +151,10 @@ private class SharesTest {
     Assert.areEqual('ParentId', String.valueOf(samples.recordField()));
     Assert.areEqual(new List<String>{ 'AccessLevel' }, namesOf(samples.accessFields()));
 
-    // Reform_Blueprint__c is public read/write inside the org but private to external users, and
+    // Rollup_Sample_Parent__c is public read-only inside the org but private to external users, and
     // that is enough for a share object.
-    String blueprints = Unify.s.model(Reform_Blueprint__c.SObjectType).name();
-    Assert.areEqual(blueprints.removeEnd('__c') + '__Share', String.valueOf(Shares.of(Reform_Blueprint__c.SObjectType).token()));
+    String parents = Unify.s.model(Rollup_Sample_Parent__c.SObjectType).name();
+    Assert.areEqual(parents.removeEnd('__c') + '__Share', String.valueOf(Shares.of(Rollup_Sample_Parent__c.SObjectType).token()));
   }
 
   @IsTest

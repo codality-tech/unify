@@ -1,9 +1,9 @@
 @IsTest
 private class ReformBlueprintsTest {
-  private static Reform_Blueprint__c dealForm() {
-    return new Reform_Blueprint__c(
-      Name = 'Deal form',
-      Api_Name__c = 'Deal_Form',
+  private static Reform_Blueprint__mdt dealForm() {
+    return new Reform_Blueprint__mdt(
+      MasterLabel = 'Deal form',
+      DeveloperName = 'Deal_Form',
       Sobject_Name__c = 'Opportunity',
       Label__c = 'Deal',
       Elements__c = '[{"field":{"name":"Name"}},{"visible":"Amount > 1000","field":{"name":"NextStep"}}]',
@@ -11,53 +11,83 @@ private class ReformBlueprintsTest {
     );
   }
 
+  // The guard for a deployment of this package: the blueprints the org holds all resolve.
   @IsTest
-  static void aBlueprintWithMistakesCannotBeSaved() {
-    Reform_Blueprint__c mistaken = dealForm();
-    mistaken.Elements__c = '[{"field":{"name":"No_Such_Field__c"}},{"visible":"Amount >","field":{"name":"NextStep"}}]';
-
-    try {
-      insert mistaken;
-      Assert.fail('two elements cannot be resolved');
-    } catch (DmlException refused) {
-      Assert.isTrue(refused.getMessage().contains('Element 1: Opportunity has no field named No_Such_Field__c'), refused.getMessage());
-      Assert.isTrue(refused.getMessage().contains('Element 2: Cannot read the visible rule'), refused.getMessage());
-    }
-    Assert.areEqual(0, [SELECT COUNT() FROM Reform_Blueprint__c]);
+  static void everyStoredBlueprintResolves() {
+    Map<String, List<String>> wrong = ReformBlueprints.problems();
+    Assert.isTrue(wrong.isEmpty(), 'Reform blueprints that do not resolve: ' + JSON.serialize(wrong));
   }
 
   @IsTest
-  static void onlyAChangedDefinitionIsCheckedAgain() {
-    Reform_Blueprint__c blueprint = dealForm();
-    insert blueprint;
+  static void aBlueprintWithMistakesIsReportedByName() {
+    Reform_Blueprint__mdt mistaken = dealForm();
+    mistaken.DeveloperName = 'Mistaken';
+    mistaken.Elements__c = '[{"field":{"name":"No_Such_Field__c"}},{"visible":"Amount >","field":{"name":"NextStep"}}]';
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ dealForm(), mistaken });
 
-    blueprint.Label__c = 'Renamed';
-    update blueprint;
+    Map<String, List<String>> found = ReformBlueprints.problems();
 
-    blueprint.Columns__c = '[{"name":"Nope"}]';
-    try {
-      update blueprint;
-      Assert.fail('the column cannot be resolved');
-    } catch (DmlException refused) {
-      Assert.isTrue(refused.getMessage().contains('Column 1: Nope is not a field path on Opportunity'), refused.getMessage());
-    }
-    Assert.areEqual('Renamed', [SELECT Label__c FROM Reform_Blueprint__c WHERE Id = :blueprint.Id].Label__c);
+    Assert.areEqual(new Set<String>{ 'Mistaken' }, found.keySet(), 'a blueprint with nothing wrong has no entry');
+    String said = String.join(found.get('Mistaken'), ' | ');
+    Assert.isTrue(said.contains('Element 1: Opportunity has no field named No_Such_Field__c'), said);
+    Assert.isTrue(said.contains('Element 2: Cannot read the visible rule'), said);
+  }
+
+  @IsTest
+  static void aBlueprintOfAnotherPackageIsNamedWithItsNamespace() {
+    Reform_Blueprint__mdt theirs = dealForm();
+    theirs.Sobject_Name__c = 'No_Such_Object__c';
+    theirs.NamespacePrefix = 'acme';
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ theirs });
+
+    Assert.areEqual(new List<String>{ 'There is no object named No_Such_Object__c' }, ReformBlueprints.problems().get('acme__Deal_Form'));
   }
 
   @IsTest
   static void aStoredBlueprintIsFoundByNameInAnyCase() {
-    insert dealForm();
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ dealForm() });
 
-    Map<String, Reform_Blueprint__c> found = ReformBlueprints.stored(new Set<String>{ 'DEAL_FORM', 'nobody' });
+    Map<String, Reform_Blueprint__mdt> found = ReformBlueprints.stored(new Set<String>{ 'DEAL_FORM', ' deal_form ', 'nobody', null });
 
     Assert.areEqual(new Set<String>{ 'deal_form' }, found.keySet());
     Assert.areEqual('Opportunity', found.get('deal_form').Sobject_Name__c);
-    Assert.isNotNull(found.get('deal_form').Elements__c, 'the query class selects what a definition is read from');
+    Assert.isTrue(ReformBlueprints.stored(new Set<String>{ ' ' }).isEmpty(), 'no name, nothing to look for');
+  }
+
+  @IsTest
+  static void theOrgsOwnBlueprintWinsOverAPackagesOfTheSameName() {
+    Reform_Blueprint__mdt theirs = dealForm();
+    theirs.NamespacePrefix = 'acme';
+    theirs.Label__c = 'Theirs';
+    Reform_Blueprint__mdt own = dealForm();
+    own.Label__c = 'Own';
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ own, theirs });
+
+    Assert.areEqual('Own', ReformBlueprints.stored(new Set<String>{ 'deal_form' }).get('deal_form').Label__c);
+  }
+
+  // The query a stored blueprint is read with selects every field a definition is read from, in full:
+  // getAll() would cut the long text off at 255 characters.
+  @IsTest
+  static void theQueryReadsEveryFieldOfADefinition() {
+    Set<SObjectField> selected = new ReformBlueprintQuery().getDefaultFields();
+
+    for (SObjectField field : new List<SObjectField>{
+      Reform_Blueprint__mdt.DeveloperName,
+      Reform_Blueprint__mdt.NamespacePrefix,
+      Reform_Blueprint__mdt.Sobject_Name__c,
+      Reform_Blueprint__mdt.Elements__c,
+      Reform_Blueprint__mdt.Columns__c,
+      Reform_Blueprint__mdt.Structure__c
+    }) {
+      Assert.isTrue(selected.contains(field), String.valueOf(field));
+    }
+    Assert.isTrue(ReformBlueprints.stored(new Set<String>{ 'no_blueprint_has_this_name' }).isEmpty(), 'read from the org when a test holds none');
   }
 
   @IsTest
   static void whatIsSentIsLaidOverTheStoredBlueprintItNames() {
-    insert dealForm();
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ dealForm() });
 
     ReformDefinition resolved = ReformDefinition.resolve(
       new Map<String, Object>{ 'name' => 'deal_form', 'label' => 'My deal', 'filters' => new List<Object>{ 'Amount > 0' } }
@@ -76,9 +106,7 @@ private class ReformBlueprintsTest {
 
   @IsTest
   static void aStructureMustReadAndNameStoredBlueprints() {
-    insert dealForm();
-    Reform_Blueprint__c navigator = dealForm();
-    navigator.Api_Name__c = 'Explore';
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ dealForm() });
 
     Map<String, String> expected = new Map<String, String>{
       '{"nodes":' => 'Structure is not valid JSON',
@@ -87,32 +115,50 @@ private class ReformBlueprintsTest {
       '{"name":"deal_form","related":[{"field":"AccountId","blueprint":{"name":"Missing_Too"}}]}' => 'Structure names the blueprint Missing_Too'
     };
     for (String written : expected.keySet()) {
-      navigator.Structure__c = written;
-      try {
-        insert navigator.clone();
-        Assert.fail(written + ' should be refused');
-      } catch (DmlException refused) {
-        Assert.isTrue(refused.getMessage().contains(expected.get(written)), refused.getMessage());
-      }
+      String said = String.join(ReformBlueprints.structureProblems(written), ' | ');
+      Assert.isTrue(said.contains(expected.get(written)), written + ': ' + said);
     }
 
     // Stored names in any case, and inline blueprints with an object, are fine.
-    navigator.Structure__c =
+    String sound =
       '{"nodes":{"deal":{"blueprint":"DEAL_FORM"},"people":{"blueprint":{"name":"people","sobjectName":"Contact"}}},' +
       '"edges":[{"parent":"deal","child":"people","field":"AccountId"}]}';
-    insert navigator;
-    Assert.isTrue(ReformBlueprints.structureProblems(navigator.Structure__c).isEmpty());
+    Assert.isTrue(ReformBlueprints.structureProblems(sound).isEmpty());
     Assert.isTrue(ReformBlueprints.structureProblems('  ').isEmpty(), 'no structure, nothing to check');
+
+    // A stored navigator is checked with the rest.
+    Reform_Blueprint__mdt navigator = dealForm();
+    navigator.DeveloperName = 'Explore';
+    navigator.Structure__c = '{"nodes":{"gone":{"blueprint":"No_Such_Blueprint"}},"edges":[]}';
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ navigator });
+    Assert.areEqual(new Set<String>{ 'Explore' }, ReformBlueprints.problems().keySet());
   }
 
   @IsTest
-  static void problemsAreReportedByPosition() {
-    Reform_Blueprint__c mistaken = dealForm();
-    mistaken.Sobject_Name__c = 'No_Such_Object__c';
+  static void whatAComponentSendsIsCheckedOverTheStoredBlueprint() {
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ dealForm() });
 
-    Map<Integer, List<String>> found = new ReformBlueprints(new List<Reform_Blueprint__c>{ dealForm(), mistaken }).problems();
+    Assert.areEqual(
+      new List<String>(),
+      ReformBlueprints.problemsOf(new Map<String, Object>{ 'name' => 'deal_form', 'filters' => new List<Object>{ 'Amount > 0' } })
+    );
+    String said = String.join(
+      ReformBlueprints.problemsOf(
+        new Map<String, Object>{
+          'name' => 'deal_form',
+          'filters' => new List<Object>{ 'Amount >' },
+          'elements' => new List<Object>{ new Map<String, Object>{ 'field' => new Map<String, Object>{ 'name' => 'Nope__c' } } }
+        }
+      ),
+      ' | '
+    );
+    Assert.isTrue(said.contains('Element 1: Opportunity has no field named Nope__c'), said);
+    Assert.isTrue(said.contains('filter'), said);
+    Assert.areEqual(new List<String>{ 'There is no object named Nothing__c' }, ReformBlueprints.problemsOf(new Map<String, Object>{ 'sobjectName' => 'Nothing__c' }));
+  }
 
-    Assert.areEqual(new Set<Integer>{ 1 }, found.keySet());
-    Assert.areEqual(new List<String>{ 'There is no object named No_Such_Object__c' }, found.get(1));
+  @IsTest
+  static void aDomainHoldsBlueprints() {
+    Assert.areEqual(1, new ReformBlueprints(new List<Reform_Blueprint__mdt>{ dealForm() }).records().size());
   }
 }

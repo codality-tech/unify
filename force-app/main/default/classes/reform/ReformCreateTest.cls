@@ -13,7 +13,9 @@ private class ReformCreateTest {
     '{"field":{"name":"AccountId","create":{"blueprint":"new_company"}}}]}';
 
   private static void store(String apiName, String objectName, String elements) {
-    insert new Reform_Blueprint__c(Name = apiName, Api_Name__c = apiName, Sobject_Name__c = objectName, Elements__c = elements);
+    ReformBlueprints.use(
+      new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = apiName, DeveloperName = apiName, Sobject_Name__c = objectName, Elements__c = elements) }
+    );
   }
 
   private static void storeCompany() {
@@ -161,13 +163,11 @@ private class ReformCreateTest {
   }
 
   @IsTest
-  static void aStoredBlueprintThatCannotMakeItsRecordIsNotSaved() {
-    try {
-      store('broken_person', 'Contact', '[{"field":{"name":"AccountId","create":{"blueprint":"missing"}}}]');
-      Assert.fail('A blueprint with a mistake is not saved');
-    } catch (DmlException refused) {
-      Assert.isTrue(refused.getDmlMessage(0).contains('There is no stored blueprint named missing'), refused.getDmlMessage(0));
-    }
+  static void aStoredBlueprintThatCannotMakeItsRecordHasAProblem() {
+    store('broken_person', 'Contact', '[{"field":{"name":"AccountId","create":{"blueprint":"missing"}}}]');
+
+    String found = String.join(ReformBlueprints.problems().get('broken_person'), ' | ');
+    Assert.isTrue(found.contains('There is no stored blueprint named missing'), found);
   }
 
   @IsTest

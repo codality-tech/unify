@@ -178,7 +178,7 @@ private class ReformPlanTest {
   }
 
   private static void store(String apiName, String objectName) {
-    insert new Reform_Blueprint__c(Name = apiName, Api_Name__c = apiName, Sobject_Name__c = objectName);
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = apiName, DeveloperName = apiName, Sobject_Name__c = objectName) });
   }
 
   private static String problemsOf(ReformPlan.Part part) {
@@ -228,19 +228,21 @@ private class ReformPlanTest {
   }
 
   @IsTest
-  static void aStoredBlueprintWhosePickCannotFillTheLookupIsNotSaved() {
+  static void aStoredBlueprintWhosePickCannotFillTheLookupHasAProblem() {
     store('people', 'Contact');
-    try {
-      insert new Reform_Blueprint__c(
-        Name = 'deals',
-        Api_Name__c = 'deals',
-        Sobject_Name__c = 'Opportunity',
-        Elements__c = '[{"field":{"name":"AccountId","pick":"people"}}]'
-      );
-      Assert.fail('A blueprint with a mistake is not saved');
-    } catch (DmlException refused) {
-      Assert.isTrue(refused.getDmlMessage(0).contains('The blueprint people lists'), refused.getDmlMessage(0));
-    }
+    ReformBlueprints.use(
+      new List<Reform_Blueprint__mdt>{
+        new Reform_Blueprint__mdt(
+          MasterLabel = 'deals',
+          DeveloperName = 'deals',
+          Sobject_Name__c = 'Opportunity',
+          Elements__c = '[{"field":{"name":"AccountId","pick":"people"}}]'
+        )
+      }
+    );
+
+    String found = String.join(ReformBlueprints.problems().get('deals'), ' | ');
+    Assert.isTrue(found.contains('The blueprint people lists'), found);
   }
 
   @IsTest
@@ -259,5 +261,40 @@ private class ReformPlanTest {
     Assert.areEqual(12.5, plan.parts[2].defaultValue);
     Assert.isTrue(plan.parts[3].isFixed, 'fixed to blank');
     Assert.isNull(plan.parts[3].fixedValue);
+  }
+
+  // A blueprint is metadata, which cannot hold an org's Ids: a lookup's value may name its record.
+  @IsTest
+  static void aLookupsValueMayNameItsRecord() {
+    Account acme = new Account(Name = 'Acme');
+    insert new List<Account>{ acme, new Account(Name = 'Twice'), new Account(Name = 'Twice') };
+    String profileName = [SELECT Name FROM Profile WHERE Id = :UserInfo.getProfileId()].Name;
+
+    ReformPlan plan = planFor(
+      '{"sobjectName":"Contact","elements":[' +
+        '{"field":{"name":"AccountId","defaultValue":"Acme"}},' +
+        '{"field":{"name":"ReportsToId","fixedValue":"' + acme.Id + '"}}]}'
+    );
+    Assert.isTrue(plan.allProblems().isEmpty(), String.join(plan.allProblems(), ' | '));
+    Assert.areEqual(acme.Id, plan.parts[0].defaultValue, 'found by its name');
+
+    plan = planFor('{"sobjectName":"User","elements":[{"field":{"name":"ProfileId","defaultValue":"' + profileName + '"}}]}');
+    Assert.areEqual(UserInfo.getProfileId(), plan.parts[0].defaultValue, 'a profile, by its name');
+
+    plan = planFor(
+      '{"sobjectName":"Task","elements":[' +
+        '{"field":{"name":"WhatId","lookupTo":"Account","defaultValue":"Acme"}},' +
+        '{"field":{"name":"Subject"}},' +
+        '{"field":{"name":"OwnerId","defaultValue":"Nobody At All"}}]}'
+    );
+    Assert.areEqual(acme.Id, plan.parts[0].defaultValue, 'in the object lookupTo chose');
+    Assert.areEqual(
+      new List<String>{ 'Element 3: defaultValue "Nobody At All" names no ' + Task.OwnerId.getDescribe().getReferenceTo()[0] },
+      plan.allProblems(),
+      'with no lookupTo, in the first object the lookup points at'
+    );
+
+    plan = planFor('{"sobjectName":"Contact","elements":[{"field":{"name":"AccountId","fixedValue":"Twice"}}]}');
+    Assert.areEqual(new List<String>{ 'Element 1: fixedValue "Twice" names more than one Account' }, plan.allProblems());
   }
 }

@@ -15,10 +15,6 @@ private class GuideWorkTest {
     Unify.s.tf().disable(new List<SObjectType>{ Rollup_Sample_Parent__c.SObjectType, Rollup_Sample_Child__c.SObjectType });
   }
 
-  private static Reform_Blueprint__c blueprint(String key, String label) {
-    return new Reform_Blueprint__c(Name = key, Api_Name__c = key, Sobject_Name__c = 'Account', Label__c = label);
-  }
-
   @IsTest
   static void trackInsertsRecordsWithoutAnIdAndUpdatesThoseWithOne() {
     quietAccountTriggers();
@@ -207,13 +203,17 @@ private class GuideWorkTest {
 
   @IsTest
   static void upsertMatchesOnAnExternalIdField() {
-    insert blueprint('acme', 'Old label');
-    List<Reform_Blueprint__c> incoming = new List<Reform_Blueprint__c>{ blueprint('acme', 'New label'), blueprint('globex', 'Globex') };
+    quietSampleTriggers();
+    insert new Rollup_Sample_Parent__c(Name = 'Old name', Code__c = 'acme');
+    List<Rollup_Sample_Parent__c> incoming = new List<Rollup_Sample_Parent__c>{
+      new Rollup_Sample_Parent__c(Name = 'New name', Code__c = 'acme'),
+      new Rollup_Sample_Parent__c(Name = 'Globex', Code__c = 'globex')
+    };
 
-    App.s.work().track(incoming, Reform_Blueprint__c.Api_Name__c).apply();
+    App.s.work().track(incoming, Rollup_Sample_Parent__c.Code__c).apply();
 
-    Assert.areEqual(2, [SELECT COUNT() FROM Reform_Blueprint__c]);
-    Assert.areEqual('New label', [SELECT Label__c FROM Reform_Blueprint__c WHERE Api_Name__c = 'acme'].Label__c);
+    Assert.areEqual(2, [SELECT COUNT() FROM Rollup_Sample_Parent__c]);
+    Assert.areEqual('New name', [SELECT Name FROM Rollup_Sample_Parent__c WHERE Code__c = 'acme'].Name);
   }
 
   @IsTest

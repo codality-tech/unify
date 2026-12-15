@@ -229,10 +229,11 @@ public with sharing class ReformPlan {
     }
     // Required by the schema unless the blueprint says otherwise: must be given on create.
     part.required = part.describe.isCreateable() && !part.describe.isNillable() && !part.describe.isDefaultedOnCreate();
-    overlay(part, spec);
+    // Before the overlay: a lookup's value may name its record, looked for in the object lookupTo chose.
     if (spec.lookupTo != null) {
       bindLookupTo(part, spec.lookupTo);
     }
+    overlay(part, spec);
     if (spec.createBlueprint != null) {
       bindCreate(part, spec);
     }
@@ -243,7 +244,7 @@ public with sharing class ReformPlan {
 
   // The table a lookup's record can be chosen from: a stored blueprint whose object the lookup takes
   // (the one lookupTo chose, when it named one). Only the object is looked up, not the blueprint
-  // compiled: it was checked when it was saved, and a blueprint may pick from itself (a manager).
+  // compiled: it is checked on its own (ReformBlueprints.problems), and a blueprint may pick from itself (a manager).
   private void bindPick(Part part, String written) {
     String lookup = part.describe.getName();
     List<SObjectType> pointsAt = part.describe.getReferenceTo();
@@ -513,7 +514,8 @@ public with sharing class ReformPlan {
 
   // Values
 
-  // A fixed or default value, written as text, as the field's own type. Blank text means null.
+  // A fixed or default value, written as text, as the field's own type. Blank text means null. A
+  // lookup's value may be its record's name rather than its Id (see named).
   private Object typed(String written, Part part, String what) {
     if (String.isBlank(written)) {
       return null;
@@ -532,12 +534,35 @@ public with sharing class ReformPlan {
       } else if (wanted == Schema.SoapType.DATETIME) {
         value = Datetime.valueOfGmt(written.replace('T', ' ').removeEnd('Z'));
       } else if (wanted == Schema.SoapType.ID) {
-        value = Id.valueOf(written);
+        value = Pattern.matches('[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?', written) ? Id.valueOf(written) : named(written, part, what);
       }
     } catch (Exception wrongType) {
       value = null;
       part.problems.add(what + ' "' + written + '" is not a valid ' + part.describe.getType() + ' for ' + part.describe.getName());
     }
     return value;
+  }
+
+  // A stored blueprint is metadata, which cannot hold an org's Ids, so a lookup's value may name the
+  // record instead ("Standard User" for ProfileId): the one record of the lookup's object (the one
+  // lookupTo chose, or the first it points at) with that name. One query for each value written so.
+  private Object named(String written, Part part, String what) {
+    List<SObjectType> pointsAt = part.describe.getReferenceTo();
+    SObjectType target = part.lookupTo ?? (pointsAt.isEmpty() ? null : pointsAt[0]);
+    inj.IModel targetModel = target == null ? null : Unify.s.model(target);
+    SObjectField nameField = targetModel?.nameField();
+    if (nameField == null) {
+      part.problems.add(what + ' "' + written + '" is not an Id, and ' + part.describe.getName() + ' points at nothing with a name to find it by');
+      return null;
+    }
+    inj.IQuery finding = targetModel.query();
+    finding.addCondition(Unify.s.eq(nameField, written));
+    finding.setLimit(2);
+    List<SObject> found = finding.run();
+    if (found.size() != 1) {
+      part.problems.add(what + ' "' + written + '" names ' + (found.isEmpty() ? 'no ' : 'more than one ') + targetModel.name());
+      return null;
+    }
+    return found[0].Id;
   }
 }

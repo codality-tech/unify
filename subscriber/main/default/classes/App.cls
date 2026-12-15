@@ -10,16 +10,15 @@ public class App {
                     ExampleService.IService.class => ExampleService.class
                 },
                 new Map<Type, Type>{ // queries
-                    Reform_Blueprint__c.class => ReformBlueprintQuery.class
+                    Reform_Blueprint__mdt.class => ReformBlueprintQuery.class
                 },
                 new Map<Type, Type>{ // domains
-                    Reform_Blueprint__c.class => ReformBlueprints.class
+                    Reform_Blueprint__mdt.class => ReformBlueprints.class
                 },
                 new Map<Type, Type>{ // trigger handlers
                     Account.class => ExampleService.Triggered.class,
                     Rollup_Sample_Child__c.class => RollupHandler.class,
-                    Rollup_Sample_Parent__c.class => RollupHandler.class,
-                    Reform_Blueprint__c.class => ReformBlueprints.class
+                    Rollup_Sample_Parent__c.class => RollupHandler.class
                 }
             );
             // A user holding the custom permission Bypass_Triggers saves without triggers.

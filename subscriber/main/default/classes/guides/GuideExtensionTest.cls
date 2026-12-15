@@ -239,41 +239,48 @@ private class GuideExtensionTest {
 
   @IsTest
   static void switchingTriggersOffCounts() {
-    // A blueprint for an object that does not exist is refused by its trigger (ReformBlueprints),
-    // which runs on the application the solutions share: Unify.s.
-    Reform_Blueprint__c mistaken = new Reform_Blueprint__c(Name = 'Mistaken', Api_Name__c = 'mistaken', Sobject_Name__c = 'No_Such_Object__c');
+    // A sample parent with a child cannot be deleted: its trigger (RollupHandler, guarding the child
+    // count) refuses, and it runs on the application the solutions share: Unify.s.
+    List<Rollup_Sample_Parent__c> parents = new List<Rollup_Sample_Parent__c>{
+      new Rollup_Sample_Parent__c(Name = 'First'),
+      new Rollup_Sample_Parent__c(Name = 'Second'),
+      new Rollup_Sample_Parent__c(Name = 'Third')
+    };
+    insert parents;
+    List<Rollup_Sample_Child__c> children = new List<Rollup_Sample_Child__c>();
+    for (Rollup_Sample_Parent__c parent : parents) {
+      children.add(new Rollup_Sample_Child__c(Name = 'Child of ' + parent.Name, Parent__c = parent.Id));
+    }
+    insert children;
 
     Unify.s.tf().disable();
     Unify.s.tf().disable();
     Unify.s.tf().enable();
-    insert mistaken;
-    Assert.isNotNull(mistaken.Id, 'still off: disabled twice, enabled once');
+    delete parents[0];
+    Assert.isTrue([SELECT Id FROM Rollup_Sample_Parent__c WHERE Id = :parents[0].Id].isEmpty(), 'still off: disabled twice, enabled once');
 
     Unify.s.tf().enable();
-    mistaken.Naming_Field__c = 'Name';
     try {
-      update mistaken;
+      delete parents[1];
       Assert.fail('triggers are back on');
     } catch (DmlException refused) {
-      Assert.isTrue(refused.getMessage().contains('No_Such_Object__c'), refused.getMessage());
+      Assert.isTrue(refused.getMessage().contains('cannot be deleted'), refused.getMessage());
     }
 
-    List<SObjectType> oneObject = new List<SObjectType>{ Reform_Blueprint__c.SObjectType };
+    List<SObjectType> oneObject = new List<SObjectType>{ Rollup_Sample_Parent__c.SObjectType };
     Unify.s.tf().disable(oneObject);
-    update mistaken;
+    delete parents[1];
     Unify.s.tf().enable(oneObject);
 
     Map<SObjectType, Set<TriggerOperation>> oneOperation = new Map<SObjectType, Set<TriggerOperation>>{
-      Reform_Blueprint__c.SObjectType => new Set<TriggerOperation>{ TriggerOperation.BEFORE_UPDATE }
+      Rollup_Sample_Parent__c.SObjectType => new Set<TriggerOperation>{ TriggerOperation.BEFORE_UPDATE }
     };
     Unify.s.tf().disable(oneOperation);
-    mistaken.Naming_Field__c = 'Id';
-    update mistaken;
     try {
-      insert new Reform_Blueprint__c(Name = 'Another', Api_Name__c = 'another', Sobject_Name__c = 'No_Such_Object__c');
+      delete parents[2];
       Assert.fail('only updates are off');
     } catch (DmlException refused) {
-      Assert.isTrue(refused.getMessage().contains('No_Such_Object__c'), refused.getMessage());
+      Assert.isTrue(refused.getMessage().contains('cannot be deleted'), refused.getMessage());
     }
     Unify.s.tf().enable(oneOperation);
   }

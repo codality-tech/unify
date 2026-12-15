@@ -6,15 +6,9 @@
  */
 @IsTest
 private class RefusingActionTest {
+  // The navigator's structure is this org's blueprint "refusals" (customMetadata/), with two actions
+  // on an account: one by the org's flow, one by its Apex.
   private static Id stored() {
-    List<Object> actions = new List<Object>{
-      new Map<String, Object>{ 'label' => 'By flow', 'type' => 'flow', 'name' => 'Refusing_Action' },
-      new Map<String, Object>{ 'label' => 'By Apex', 'type' => 'apex', 'name' => 'RefusingAction' }
-    };
-    String written = JSON.serialize(
-      new Map<String, Object>{ 'start' => 'account', 'nodes' => new Map<String, Object>{ 'account' => new Map<String, Object>{ 'blueprint' => new Map<String, Object>{ 'sobjectName' => 'Account' }, 'actions' => actions } } }
-    );
-    insert new Reform_Blueprint__c(Name = 'Refusals', Api_Name__c = 'refusals', Sobject_Name__c = 'Account', Structure__c = written);
     Account acme = new Account(Name = 'Acme');
     insert acme;
     return acme.Id;

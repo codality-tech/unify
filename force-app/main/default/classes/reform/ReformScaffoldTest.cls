@@ -74,61 +74,133 @@ private class ReformScaffoldTest {
     }
   }
 
-  /**
-   * A user on the running user's profile who may edit a blueprint's structure. Saving one is done as
-   * the person, and in an org where the profile has no access to the field (a package build) it fails.
-   */
-  private static User structureEditor() {
-    User made = new User(
-      ProfileId = UserInfo.getProfileId(),
-      LastName = 'Editor',
-      Alias = 'editor',
-      Email = 'editor@scaffold.example.com',
-      Username = 'editor.' + UserInfo.getOrganizationId() + '.' + System.now().getTime() + '@scaffold.example.com',
+  // Takes what would be deployed, as a test cannot deploy; or refuses, as an org can.
+  private class Recorder implements ReformScaffold.Deployer {
+    List<Metadata.DeployContainer> sent = new List<Metadata.DeployContainer>();
+    String refusal;
+
+    public Id deploy(Metadata.DeployContainer container) {
+      if (refusal != null) {
+        throw new ReformEngine.ReformException(refusal);
+      }
+      sent.add(container);
+      return '0Af000000000001';
+    }
+  }
+
+  private static final String TYPE_NAME = String.valueOf(Reform_Blueprint__mdt.SObjectType).removeEnd('__mdt');
+  private static final String STRUCTURE_FIELD = Reform_Blueprint__mdt.Structure__c.getDescribe().getName();
+
+  private static String refusalOf(String apiName, String structure) {
+    try {
+      ReformApi.saveStructure(apiName, 'Account', structure);
+      Assert.fail(apiName + ' should be refused');
+    } catch (AuraHandledException refused) {
+      return refused.getMessage();
+    }
+    return null;
+  }
+
+  @IsTest
+  static void aStructureIsSentToBeDeployedUnderANewName() {
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>());
+    Recorder deploying = new Recorder();
+    ReformScaffold.deployer = deploying;
+    String drawn = ReformApi.scaffold('Account', 1);
+
+    ReformScaffold.Saved saved = ReformApi.saveStructure('accounts_around', 'Account', drawn);
+
+    Assert.areEqual('0Af000000000001', String.valueOf(saved.jobId).left(15));
+    Assert.isNull(saved.refusal);
+    Assert.areEqual(1, deploying.sent.size());
+    Metadata.CustomMetadata record = (Metadata.CustomMetadata) deploying.sent[0].getMetadata()[0];
+    Assert.areEqual(TYPE_NAME + '.accounts_around', record.fullName);
+    Assert.areEqual('accounts_around', record.label);
+    Map<String, Object> values = new Map<String, Object>();
+    for (Metadata.CustomMetadataValue value : record.values) {
+      values.put(value.field, value.value);
+    }
+    Assert.areEqual(drawn, values.get(STRUCTURE_FIELD));
+    Assert.areEqual('Account', values.get(Reform_Blueprint__mdt.Sobject_Name__c.getDescribe().getName()));
+
+    // The same record as a file, for a project's source.
+    Assert.areEqual('customMetadata/' + TYPE_NAME + '.accounts_around.md-meta.xml', saved.fileName);
+    Assert.isTrue(saved.file.contains('<field>' + STRUCTURE_FIELD + '</field>'), saved.file);
+    Assert.isTrue(saved.file.contains(drawn.escapeXml()), 'the structure, escaped as XML text');
+
+    // It is stored once the deployment is done, and a navigator can then use it by name.
+    Assert.isFalse(ReformApi.isStored('accounts_around'), 'not yet: the deployment finishes later');
+    ReformBlueprints.use(
+      new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = 'accounts_around', DeveloperName = 'accounts_around', Sobject_Name__c = 'Account', Structure__c = drawn) }
+    );
+    Assert.isTrue(ReformApi.isStored('Accounts_Around'));
+    Assert.areEqual(drawn, ReformApi.structure('accounts_around'));
+    Assert.isFalse(ReformApi.isStored(' '));
+  }
+
+  @IsTest
+  static void aNameTakenOrNotAnApiNameIsRefused() {
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>{ new Reform_Blueprint__mdt(MasterLabel = 'taken', DeveloperName = 'taken', Sobject_Name__c = 'Account') });
+    Recorder deploying = new Recorder();
+    ReformScaffold.deployer = deploying;
+    String drawn = ReformApi.scaffold('Account', 1);
+
+    Assert.areEqual('A blueprint named Taken is already stored', refusalOf('Taken', drawn));
+    Assert.areEqual('Give the structure an API name', refusalOf('  ', drawn));
+    for (String wrong : new List<String>{ 'two words', '9lives', 'double__underscore', 'trailing_', 'x'.repeat(41) }) {
+      Assert.isTrue(refusalOf(wrong, drawn).startsWith('An API name starts with a letter'), wrong);
+    }
+    Assert.isTrue(deploying.sent.isEmpty(), 'nothing was sent');
+  }
+
+  @IsTest
+  static void aStructureThatDoesNotResolveIsNotSent() {
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>());
+    Recorder deploying = new Recorder();
+    ReformScaffold.deployer = deploying;
+
+    String refused = refusalOf('broken', '{"nodes":{"gone":{"blueprint":"No_Such_Blueprint"}},"edges":[]}');
+
+    Assert.isTrue(refused.startsWith('The structure was not saved: Structure names the blueprint No_Such_Blueprint'), refused);
+    Assert.isTrue(deploying.sent.isEmpty());
+  }
+
+  @IsTest
+  static void anOrgThatRefusesTheDeploymentGivesTheFileInstead() {
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>());
+    Recorder deploying = new Recorder();
+    deploying.refusal = 'Apex in this package may not deploy metadata here';
+    ReformScaffold.deployer = deploying;
+    String drawn = ReformApi.scaffold('Account', 1);
+
+    ReformScaffold.Saved saved = ReformApi.saveStructure('accounts_around', 'Account', drawn);
+
+    Assert.isNull(saved.jobId);
+    Assert.areEqual('Apex in this package may not deploy metadata here', saved.refusal);
+    Assert.isTrue(saved.file.contains(drawn.escapeXml()));
+  }
+
+  @IsTest
+  static void onlyAPersonWhoMayCustomizeTheApplicationSaves() {
+    ReformBlueprints.use(new List<Reform_Blueprint__mdt>());
+    Recorder deploying = new Recorder();
+    ReformScaffold.deployer = deploying;
+    String drawn = ReformApi.scaffold('Account', 1);
+    User plain = new User(
+      ProfileId = [SELECT Id FROM Profile WHERE Name = 'Standard User' LIMIT 1].Id,
+      LastName = 'Plain',
+      Alias = 'plain',
+      Email = 'plain@scaffold.example.com',
+      Username = 'plain.' + UserInfo.getOrganizationId() + '.' + System.now().getTime() + '@scaffold.example.com',
       TimeZoneSidKey = 'GMT',
       LocaleSidKey = 'en_US',
       EmailEncodingKey = 'UTF-8',
       LanguageLocaleKey = 'en_US'
     );
-    // Users and permission sets are setup objects: saved as another "user" so the test can save records afterwards.
-    System.runAs(new User(Id = UserInfo.getUserId())) {
-      insert made;
-      PermissionSet granted = new PermissionSet(Name = 'Scaffold_Test', Label = 'Scaffold Test');
-      insert granted;
-      insert new FieldPermissions(
-        ParentId = granted.Id,
-        SobjectType = Reform_Blueprint__c.SObjectType.getDescribe().getName(),
-        Field = Reform_Blueprint__c.SObjectType.getDescribe().getName() + '.' + Reform_Blueprint__c.Structure__c.getDescribe().getName(),
-        PermissionsRead = true,
-        PermissionsEdit = true
-      );
-      insert new PermissionSetAssignment(AssigneeId = made.Id, PermissionSetId = granted.Id);
+
+    System.runAs(plain) {
+      Assert.areEqual('Saving a structure needs the permission to customize the application, as editing it in Setup does', refusalOf('accounts_around', drawn));
     }
-    return made;
-  }
-
-  @IsTest
-  static void aStructureIsSavedUnderANewNameAndANameTakenIsRefused() {
-    System.runAs(structureEditor()) {
-      String drawn = ReformApi.scaffold('Account', 1);
-
-      Id saved = ReformApi.saveStructure('accounts_around', 'Account', drawn);
-
-      Reform_Blueprint__c stored = [SELECT Api_Name__c, Sobject_Name__c, Structure__c FROM Reform_Blueprint__c WHERE Id = :saved];
-      Assert.areEqual('Account', stored.Sobject_Name__c);
-      Assert.areEqual(drawn, ReformApi.structure('accounts_around'), 'a navigator can now use it by name');
-      try {
-        ReformApi.saveStructure('Accounts_Around', 'Account', drawn);
-        Assert.fail('refused');
-      } catch (AuraHandledException refused) {
-        Assert.areEqual('A blueprint named Accounts_Around is already stored', refused.getMessage());
-      }
-      try {
-        ReformApi.saveStructure('  ', 'Account', drawn);
-        Assert.fail('refused');
-      } catch (AuraHandledException refused) {
-        Assert.areEqual('Give the structure an API name', refused.getMessage());
-      }
-    }
+    Assert.isTrue(deploying.sent.isEmpty());
   }
 }

@@ -1,8 +1,9 @@
 /**
  * A navigator's structure worked out from the schema: name an object and it draws that object, the
  * records it looks up to and the records that look up to it, a step or two out, each with a
- * blueprint made from its own fields. It is a starting point: save it as a stored structure (save),
- * then edit it, add filters and actions, or lay stored blueprints over its nodes.
+ * blueprint made from its own fields. It is a starting point: save it as a stored structure (save,
+ * which deploys a Reform_Blueprint__mdt record), then edit it, add filters and actions, or lay stored
+ * blueprints over its nodes.
  *
  * What it takes, to keep the picture small and useful:
  * - objects the person can see and query, at most MOST_NODES of them;
@@ -80,19 +81,137 @@ public with sharing class ReformScaffold {
 
   /**
    * Saves a structure as a stored blueprint, so a navigator can name it and actions can be added to
-   * it. A name already taken is refused rather than overwritten.
+   * it. A blueprint is metadata, so saving it is a deployment: the record is checked here, as a
+   * deployment from a file is checked by the org's test (ReformBlueprints.problems), and then sent
+   * to be deployed, which finishes a few seconds later. A name already taken is refused rather than
+   * overwritten, and only a person who may customize the application may save, as in Setup.
+   *
+   * An org that does not let Unify deploy metadata from Apex refuses the deployment; the answer then
+   * carries the reason and the record as a file, to deploy with the org's other metadata.
    */
-  public static Id save(String apiName, String objectName, String structure) {
+  public static Saved save(String apiName, String objectName, String structure) {
     String wanted = apiName?.trim();
     if (String.isBlank(wanted)) {
       throw new ReformEngine.ReformException('Give the structure an API name');
     }
+    if (!Pattern.matches('[A-Za-z][A-Za-z0-9_]{0,39}', wanted) || wanted.contains('__') || wanted.endsWith('_')) {
+      throw new ReformEngine.ReformException(
+        'An API name starts with a letter and has at most 40 letters, digits and underscores, with no two underscores together and none at the end: ' +
+        wanted
+      );
+    }
+    if (!mayCustomize()) {
+      throw new ReformEngine.ReformException('Saving a structure needs the permission to customize the application, as editing it in Setup does');
+    }
     if (!ReformBlueprints.stored(new Set<String>{ wanted }).isEmpty()) {
       throw new ReformEngine.ReformException('A blueprint named ' + wanted + ' is already stored');
     }
-    Reform_Blueprint__c stored = new Reform_Blueprint__c(Name = wanted, Api_Name__c = wanted, Sobject_Name__c = objectName, Structure__c = structure);
-    Unify.s.work().withSharing(true).track(stored).apply();
-    return stored.Id;
+    Reform_Blueprint__mdt record = new Reform_Blueprint__mdt(DeveloperName = wanted, MasterLabel = wanted, Sobject_Name__c = objectName, Structure__c = structure);
+    List<String> wrong = ReformBlueprints.problemsOf(record);
+    if (!wrong.isEmpty()) {
+      throw new ReformEngine.ReformException('The structure was not saved: ' + String.join(wrong, '; '));
+    }
+
+    Map<SObjectField, String> values = new Map<SObjectField, String>{
+      Reform_Blueprint__mdt.Sobject_Name__c => objectName,
+      Reform_Blueprint__mdt.Structure__c => structure
+    };
+    Saved saved = new Saved();
+    saved.name = wanted;
+    saved.fileName = 'customMetadata/' + TYPE_NAME + '.' + wanted + '.md-meta.xml';
+    saved.file = recordFile(wanted, values);
+    try {
+      saved.jobId = deployer.deploy(container(wanted, values));
+    } catch (Exception refused) {
+      saved.refusal = refused.getMessage();
+    }
+    return saved;
+  }
+
+  /** What a save did: sent the record to be deployed (jobId), or not, and why (refusal). */
+  public class Saved {
+    @AuraEnabled
+    public String name;
+    /** The deployment, as Setup's Deployment Status shows it; empty when the org refused it. */
+    @AuraEnabled
+    public Id jobId;
+    /** Why the org would not deploy it from Apex; empty when it was sent. */
+    @AuraEnabled
+    public String refusal;
+    /** Where the record goes in a project's source, and what it holds. */
+    @AuraEnabled
+    public String fileName;
+    @AuraEnabled
+    public String file;
+  }
+
+  /** Whether the stored blueprint is there yet: a builder waits on this after a save. */
+  public static Boolean isStored(String apiName) {
+    return String.isNotBlank(apiName) && !ReformBlueprints.stored(new Set<String>{ apiName }).isEmpty();
+  }
+
+  // The type as metadata names it: with the package's namespace where it has one.
+  private static final String TYPE_NAME = String.valueOf(Reform_Blueprint__mdt.SObjectType).removeEnd('__mdt');
+
+  /** Sends metadata to be deployed; a test puts its own in, as a test cannot deploy. */
+  public interface Deployer {
+    Id deploy(Metadata.DeployContainer container);
+  }
+
+  private class PlatformDeployer implements Deployer {
+    public Id deploy(Metadata.DeployContainer container) {
+      return Metadata.Operations.enqueueDeployment(container, null);
+    }
+  }
+
+  @TestVisible
+  private static Deployer deployer = new PlatformDeployer();
+
+  private static Metadata.DeployContainer container(String name, Map<SObjectField, String> values) {
+    Metadata.CustomMetadata record = new Metadata.CustomMetadata();
+    record.fullName = TYPE_NAME + '.' + name;
+    record.label = name;
+    record.protected_x = false;
+    for (SObjectField field : values.keySet()) {
+      if (values.get(field) != null) {
+        Metadata.CustomMetadataValue value = new Metadata.CustomMetadataValue();
+        value.field = field.getDescribe().getName();
+        value.value = values.get(field);
+        record.values.add(value);
+      }
+    }
+    Metadata.DeployContainer container = new Metadata.DeployContainer();
+    container.addMetadata(record);
+    return container;
+  }
+
+  // The record as a source file, as sf project retrieve writes one.
+  @TestVisible
+  private static String recordFile(String name, Map<SObjectField, String> values) {
+    List<String> lines = new List<String>{
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">',
+      '    <label>' + name.escapeXml() + '</label>',
+      '    <protected>false</protected>'
+    };
+    for (SObjectField field : values.keySet()) {
+      if (values.get(field) != null) {
+        lines.add('    <values>');
+        lines.add('        <field>' + field.getDescribe().getName() + '</field>');
+        lines.add('        <value xsi:type="xsd:string">' + values.get(field).escapeXml() + '</value>');
+        lines.add('    </values>');
+      }
+    }
+    lines.add('</CustomMetadata>');
+    return String.join(lines, '\n') + '\n';
+  }
+
+  // Customize Application, from a profile or a permission set: what editing the record in Setup needs.
+  private static Boolean mayCustomize() {
+    inj.IQuery granted = Unify.s.model(PermissionSetAssignment.SObjectType).query();
+    granted.addCondition(Unify.s.eq(PermissionSetAssignment.AssigneeId, UserInfo.getUserId()));
+    granted.addCondition(Unify.s.eq(new List<SObjectField>{ PermissionSetAssignment.PermissionSetId, PermissionSet.PermissionsCustomizeApplication }, true));
+    return granted.count() > 0;
   }
 
   //* Nodes

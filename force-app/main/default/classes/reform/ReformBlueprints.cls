@@ -1,60 +1,104 @@
 /**
- * Stored blueprints. A blueprint is checked when it is saved: its object, fields, rules, merge
- * fields and columns must all resolve, so a mistake is caught by the admin who made it and not by
- * the user who opens the form.
+ * Stored blueprints: the org's Reform_Blueprint__mdt records. A blueprint is metadata, so it deploys
+ * with the code it describes and nothing runs when it is saved. Its checks run in three places:
+ * - problems(), which an org calls from a test of its own, so a blueprint that does not resolve
+ *   fails the deployment that brings it (a test in this package does not run in the org's deploys);
+ * - ReformScaffold.save, before the builder deploys a structure;
+ * - the components, which show a part they cannot draw with the reason.
+ *
+ * Long text is read with a query: getAll() cuts a long text area off at 255 characters.
  */
 global class ReformBlueprints extends inj.BaseDomain {
+  // Blueprints a test holds in memory instead of the org's records (a test cannot insert metadata).
+  @TestVisible
+  private static List<Reform_Blueprint__mdt> held;
+
   global ReformBlueprints() {
     super();
   }
 
-  public ReformBlueprints(List<Reform_Blueprint__c> records) {
-    super(Unify.s.model(Reform_Blueprint__c.SObjectType), records);
+  public ReformBlueprints(List<Reform_Blueprint__mdt> records) {
+    super(Unify.s.model(Reform_Blueprint__mdt.SObjectType), records);
   }
 
-  /** The stored blueprints with these API names, keyed by API name in lower case. */
-  public static Map<String, Reform_Blueprint__c> stored(Set<String> apiNames) {
-    ReformBlueprintQuery wanted = ((ReformBlueprintQuery) Unify.s.qf().make(Reform_Blueprint__c.SObjectType)).named(apiNames);
-    Map<String, Reform_Blueprint__c> byName = new Map<String, Reform_Blueprint__c>();
-    for (SObject row : wanted.run()) {
-      Reform_Blueprint__c blueprint = (Reform_Blueprint__c) row;
-      byName.put(blueprint.Api_Name__c.toLowerCase(), blueprint);
+  /**
+   * Tests store blueprints by handing them here; from then on the test sees these and none of the
+   * org's. Each call adds to what is held.
+   */
+  @TestVisible
+  private static void use(List<Reform_Blueprint__mdt> blueprints) {
+    held = held ?? new List<Reform_Blueprint__mdt>();
+    held.addAll(blueprints);
+  }
+
+  /**
+   * The stored blueprints with these names, keyed by name in lower case. Where an installed package
+   * and the org both hold a blueprint by one name, the org's own is the one found.
+   */
+  public static Map<String, Reform_Blueprint__mdt> stored(Set<String> apiNames) {
+    Set<String> wanted = new Set<String>();
+    for (String name : apiNames) {
+      if (String.isNotBlank(name)) {
+        wanted.add(name.trim().toLowerCase());
+      }
+    }
+    Map<String, Reform_Blueprint__mdt> byName = new Map<String, Reform_Blueprint__mdt>();
+    if (wanted.isEmpty()) {
+      return byName;
+    }
+    List<Reform_Blueprint__mdt> found = held;
+    if (found == null) {
+      found = (List<Reform_Blueprint__mdt>) ((ReformBlueprintQuery) Unify.s.qf().make(Reform_Blueprint__mdt.SObjectType)).named(wanted).run();
+    }
+    for (Reform_Blueprint__mdt blueprint : found) {
+      String key = blueprint.DeveloperName?.toLowerCase();
+      if (!wanted.contains(key)) {
+        continue;
+      }
+      if (!byName.containsKey(key) || String.isBlank(blueprint.NamespacePrefix)) {
+        byName.put(key, blueprint);
+      }
     }
     return byName;
   }
 
-  /** What is wrong with each blueprint, by position; a blueprint with nothing wrong has no entry. */
-  public Map<Integer, List<String>> problems() {
-    Map<Integer, List<String>> found = new Map<Integer, List<String>>();
-    List<SObject> rows = records();
-    for (Integer at = 0; at < rows.size(); at++) {
-      List<String> wrong = problemsOf((Reform_Blueprint__c) rows[at]);
+  /** Every stored blueprint. */
+  private static List<Reform_Blueprint__mdt> everyStored() {
+    if (held != null) {
+      return held;
+    }
+    return (List<Reform_Blueprint__mdt>) Unify.s.qf().make(Reform_Blueprint__mdt.SObjectType).run();
+  }
+
+  /**
+   * What is wrong with each stored blueprint, by name; a blueprint with nothing wrong has no entry.
+   * An org runs it from a test of its own, so a blueprint that does not resolve fails the deployment:
+   *
+   *   Assert.areEqual(new Map<String, List<String>>(), unif.ReformBlueprints.problems());
+   */
+  global static Map<String, List<String>> problems() {
+    Map<String, List<String>> found = new Map<String, List<String>>();
+    for (Reform_Blueprint__mdt blueprint : everyStored()) {
+      List<String> wrong = problemsOf(blueprint);
       if (!wrong.isEmpty()) {
-        found.put(at, wrong);
+        String name = String.isBlank(blueprint.NamespacePrefix) ? blueprint.DeveloperName : blueprint.NamespacePrefix + '__' + blueprint.DeveloperName;
+        found.put(name, wrong);
       }
     }
     return found;
   }
 
-  // Only blueprints whose definition changed are checked again; on insert that is all of them.
-  public override void onBeforeUpsert(Map<Id, SObject> oldMap) {
-    Set<SObjectField> defining = new Set<SObjectField>{
-      Reform_Blueprint__c.Sobject_Name__c,
-      Reform_Blueprint__c.Record_Type_Developer_Name__c,
-      Reform_Blueprint__c.Naming_Field__c,
-      Reform_Blueprint__c.Elements__c,
-      Reform_Blueprint__c.Columns__c,
-      Reform_Blueprint__c.Structure__c
-    };
-    for (SObject changed : getChangedRecords(oldMap, defining)) {
-      List<String> wrong = problemsOf((Reform_Blueprint__c) changed);
-      if (!wrong.isEmpty()) {
-        changed.addError(String.join(wrong, '; '));
-      }
-    }
+  /**
+   * What is wrong with a definition as a component sends it (the keys of the stored JSON, with
+   * filters and parameters): laid over the stored blueprint it names, as the server lays it, then
+   * checked as a stored one is. The reform-blueprints skill checks what a navigator will send with it.
+   */
+  global static List<String> problemsOf(Map<String, Object> sent) {
+    return ReformPlan.compile(ReformDefinition.resolve(sent ?? new Map<String, Object>())).allProblems();
   }
 
-  private static List<String> problemsOf(Reform_Blueprint__c blueprint) {
+  /** What is wrong with one blueprint: its object, fields, rules, merge fields, columns and structure. */
+  public static List<String> problemsOf(Reform_Blueprint__mdt blueprint) {
     List<String> found = ReformPlan.compile(ReformDefinition.fromRecord(blueprint)).allProblems();
     found.addAll(structureProblems(blueprint.Structure__c));
     return found;
@@ -100,7 +144,7 @@ global class ReformBlueprints extends inj.BaseDomain {
     if (named.isEmpty()) {
       return found;
     }
-    Map<String, Reform_Blueprint__c> there = stored(named);
+    Map<String, Reform_Blueprint__mdt> there = stored(named);
     for (String name : named) {
       if (!there.containsKey(name.toLowerCase())) {
         found.add('Structure names the blueprint ' + name + ', and none is stored by that name');

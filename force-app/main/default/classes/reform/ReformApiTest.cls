@@ -35,12 +35,16 @@ private class ReformApiTest {
 
   @IsTest
   static void aStoredBlueprintIsUsedByName() {
-    insert new Reform_Blueprint__c(
-      Name = 'People',
-      Api_Name__c = 'people',
-      Sobject_Name__c = 'Contact',
-      Elements__c = '[{"field":{"name":"LastName"}}]',
-      Columns__c = '[{"name":"LastName"}]'
+    ReformBlueprints.use(
+      new List<Reform_Blueprint__mdt>{
+        new Reform_Blueprint__mdt(
+          MasterLabel = 'People',
+          DeveloperName = 'people',
+          Sobject_Name__c = 'Contact',
+          Elements__c = '[{"field":{"name":"LastName"}}]',
+          Columns__c = '[{"name":"LastName"}]'
+        )
+      }
     );
     insert new Contact(LastName = 'Hopper');
 
@@ -53,10 +57,12 @@ private class ReformApiTest {
   @IsTest
   static void aNavigatorAsksForItsStructureByName() {
     String written = '{"nodes":{"people":{"blueprint":{"sobjectName":"Contact"}}},"edges":[]}';
-    insert new List<Reform_Blueprint__c>{
-      new Reform_Blueprint__c(Name = 'Explore', Api_Name__c = 'explore', Sobject_Name__c = 'Account', Structure__c = written),
-      new Reform_Blueprint__c(Name = 'Plain', Api_Name__c = 'plain', Sobject_Name__c = 'Account')
-    };
+    ReformBlueprints.use(
+      new List<Reform_Blueprint__mdt>{
+        new Reform_Blueprint__mdt(MasterLabel = 'Explore', DeveloperName = 'explore', Sobject_Name__c = 'Account', Structure__c = written),
+        new Reform_Blueprint__mdt(MasterLabel = 'Plain', DeveloperName = 'plain', Sobject_Name__c = 'Account')
+      }
+    );
 
     Assert.areEqual(written, ReformApi.structure(' Explore '), 'found by name, in any case');
     for (String name : new List<String>{ 'plain', 'nowhere', null }) {

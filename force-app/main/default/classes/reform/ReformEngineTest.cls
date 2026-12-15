@@ -312,10 +312,12 @@ private class ReformEngineTest {
 
   @IsTest
   static void aLookupWithATableToPickFromNamesItInTheForm() {
-    insert new List<Reform_Blueprint__c>{
-      new Reform_Blueprint__c(Name = 'companies', Api_Name__c = 'companies', Sobject_Name__c = 'Account'),
-      new Reform_Blueprint__c(Name = 'users', Api_Name__c = 'users', Sobject_Name__c = 'User')
-    };
+    ReformBlueprints.use(
+      new List<Reform_Blueprint__mdt>{
+        new Reform_Blueprint__mdt(MasterLabel = 'companies', DeveloperName = 'companies', Sobject_Name__c = 'Account'),
+        new Reform_Blueprint__mdt(MasterLabel = 'users', DeveloperName = 'users', Sobject_Name__c = 'User')
+      }
+    );
     String person =
       '{"sobjectName":"Contact","elements":[{"field":{"name":"LastName"}},' +
       '{"field":{"name":"AccountId","pick":"companies"}},' +
