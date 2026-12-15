@@ -52,8 +52,7 @@
                 <div lwc:if={refused} class="slds-box slds-theme_shade slds-m-bottom_small" data-id="refused">
                     <p class="slds-m-bottom_x-small">This org did not let Unify deploy the structure: <span data-id="refusal">{refused.reason}</span></p>
                     <p class="slds-m-bottom_x-small">
-                        Turn on Deploy Metadata from Non-Certified Package Versions via Apex in Setup, under Apex Settings, and save again. Or add
-                        this file to your project as <code data-id="file-name">{refused.fileName}</code> and deploy it.
+                        Add this file to your project as <code data-id="file-name">{refused.fileName}</code> and deploy it.
                     </p>
                     <lightning-textarea label="The structure as a file" value={refused.file} readonly data-id="file"></lightning-textarea>
                 </div>
