@@ -159,5 +159,8 @@ npx sfdx-lwc-jest
   with them: SKILL.md's key tables, its version table and "What fails without a word", and the key lists
   in `reform_bundle.py` (`py -m unittest test_reform_bundle` from its folder). The script also copies
   some of Reform's own behaviour, which must follow it: `filled` and `name_column_for` (from
-  `reformNavigator`'s `fill` and `nameColumnFor`), `navigator_checks` (what the navigator sends), and the
-  merge in its Apex (`ReformDefinition.over` and `ReformPlan.applyParameters`). A package version is built only with the user's approval: `sf package version create --package Unify --code-coverage --installation-key-bypass --wait 30`.
+  `reformNavigator`'s `fill` and `nameColumnFor`), `navigator_checks` (what the navigator sends), the
+  order in which its verify Apex labels where an element came from (`ReformDefinition.over` and
+  `ReformPlan.applyParameters`), `name_problems` (the name rule in `ReformScaffold.save`), `record_file`
+  (the file `ReformScaffold.recordFile` writes) `LIMITS` (the metadata type's field lengths), and the setup objects and lookups `check_named_values`
+  treats as safe to name (`ReformPlan.named` reads as the user; a test sees only setup data). A package version is built only with the user's approval: `sf package version create --package Unify --code-coverage --installation-key-bypass --wait 30`.

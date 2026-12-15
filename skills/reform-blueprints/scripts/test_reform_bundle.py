@@ -1,17 +1,24 @@
 """Tests for reform_bundle.py: python -m unittest test_reform_bundle (from this folder)."""
+import contextlib
+import io
 import json
 import os
 import re
+import shutil
+import tempfile
 import unittest
+import xml.etree.ElementTree as ElementTree
 
 import reform_bundle
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+EXAMPLE = os.path.join(HERE, '..', 'examples', 'sales.json')
+METADATA = '{http://soap.sforce.com/2006/04/metadata}'
 
 
 def checked(bundle, stored=()):
-    report, order = reform_bundle.check_bundle(bundle, list(stored))
-    return report.errors, report.warnings, order
+    report, entries = reform_bundle.check_bundle(bundle, list(stored))
+    return report.errors, report.warnings, entries
 
 
 def one(errors, fragment):
@@ -20,15 +27,46 @@ def one(errors, fragment):
     return found[0]
 
 
+def run(*argv):
+    """main, with what it prints kept: (exit code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = reform_bundle.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+def example():
+    with open(EXAMPLE, encoding='utf-8') as handle:
+        return json.load(handle)
+
+
+class Folder(unittest.TestCase):
+    """A test with a folder of its own for the files it writes."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def write(self, name, value):
+        path = os.path.join(self.folder, name)
+        with open(path, 'w', encoding='utf-8') as handle:
+            json.dump(value, handle)
+        return path
+
+    def write_bytes(self, name, data, encoding='utf-8'):
+        path = os.path.join(self.folder, name)
+        with open(path, 'wb') as handle:
+            handle.write(data.encode(encoding))
+        return path
+
+
 class CheckTest(unittest.TestCase):
-    def test_the_example_is_clean_and_ordered(self):
-        with open(os.path.join(HERE, '..', 'examples', 'sales.json'), encoding='utf-8') as handle:
-            errors, warnings, order = checked(json.load(handle))
+    def test_the_example_is_clean(self):
+        errors, warnings, entries = checked(example())
         self.assertEqual([], errors)
         self.assertEqual([], warnings)
-        names = [e['name'] for e in order]
-        self.assertLess(names.index('sales_contacts'), names.index('sales_contact_roles'), 'a create target first')
-        self.assertEqual('sales_explorer', names[-1], 'a structure last')
+        self.assertEqual(['sales_accounts', 'sales_contacts', 'sales_opportunities', 'sales_contact_roles', 'sales_cases',
+                          'sales_explorer'], [e['name'] for e in entries], 'in the bundle\'s order: one deployment has none')
 
     def test_keys_reform_would_ignore(self):
         errors, _, _ = checked({'blueprints': [{
@@ -65,10 +103,14 @@ class CheckTest(unittest.TestCase):
         one(warnings, 'width 13')
         one(warnings, 'updateable false')
 
-    def test_the_columns_field_is_short(self):
+    def test_the_length_of_each_field(self):
         columns = [{'name': f'Field_{n}__c', 'label': 'A long label for a column'} for n in range(60)]
         errors, _, _ = checked({'blueprints': [{'name': 'a', 'sobjectName': 'Account', 'columns': columns}]})
-        one(errors, 'the field takes 2000')
+        self.assertEqual([], errors, 'the columns field takes 20,000 characters now, not 2,000')
+        errors, _, _ = checked({'blueprints': [{'name': 'a', 'sobjectName': 'Account', 'columns': columns * 8,
+                                                'label': 'L' * 256}]})
+        one(errors, 'the field takes 20000')
+        one(errors, 'label is longer than the 255 characters Label__c takes')
 
     def test_edges_and_references(self):
         errors, warnings, _ = checked({'blueprints': [
@@ -104,18 +146,18 @@ class CheckTest(unittest.TestCase):
         one(warnings, 'shows its parent twice')
 
     def test_the_nested_form(self):
-        errors, _, order = checked({'blueprints': [
+        errors, _, entries = checked({'blueprints': [
             {'name': 'accounts', 'sobjectName': 'Account'},
             {'name': 'contacts', 'sobjectName': 'Contact'},
             {'name': 'x', 'sobjectName': 'Account', 'structure': {
                 'name': 'accounts', 'related': [{'field': 'AccountId', 'blueprint': 'contacts', 'labell': 'People'}]}},
         ]})
         self.assertIn('"label"', one(errors, '"labell"'))
-        edges = [e for e in order if e['name'] == 'x'][0]['_edges']
+        edges = [e for e in entries if e['name'] == 'x'][0]['_edges']
         self.assertEqual([('blueprint:accounts', 'blueprint:contacts', 'AccountId')], [(e['parent'], e['child'], e['field']) for e in edges])
 
-    def test_order_and_names_that_are_not_there(self):
-        errors, warnings, order = checked({'blueprints': [
+    def test_names_that_are_not_there_and_lookups_that_make_records(self):
+        errors, warnings, _ = checked({'blueprints': [
             {'name': 'roles', 'sobjectName': 'OpportunityContactRole', 'elements': [
                 {'field': {'name': 'ContactId', 'create': {'blueprint': 'contacts'}}},
                 {'field': {'name': 'OpportunityId', 'pick': 'deals'}},
@@ -124,12 +166,12 @@ class CheckTest(unittest.TestCase):
             {'name': 'a', 'sobjectName': 'Account', 'elements': [{'field': {'name': 'ParentId', 'create': {'blueprint': 'b'}}}]},
             {'name': 'b', 'sobjectName': 'Account', 'elements': [{'field': {'name': 'ParentId', 'create': {'blueprint': 'a'}}}]},
             {'name': 'managers', 'sobjectName': 'User', 'elements': [{'field': {'name': 'ManagerId', 'pick': 'managers'}}]},
-        ], })
-        names = [e['name'] for e in order]
-        self.assertLess(names.index('contacts'), names.index('roles'))
+        ]})
         one(warnings, 'pick names deals')
-        one(errors, 'blueprints that name each other')
-        one(warnings, 'names itself')
+        self.assertIn('blueprint a:', one(errors, 'create names b, which has a create of its own'))
+        one(errors, 'create names a, which has a create of its own')
+        self.assertEqual(2, len(errors), errors)
+        self.assertEqual(1, len(warnings), 'a blueprint may pick from itself: all of them deploy at once')
         _, warnings, _ = checked({'blueprints': [
             {'name': 'roles', 'sobjectName': 'OpportunityContactRole', 'elements': [{'field': {'name': 'OpportunityId', 'pick': 'deals'}}]},
         ]}, stored=['Deals'])
@@ -153,17 +195,89 @@ class CheckTest(unittest.TestCase):
         one(errors, 'showWhen must be a filter')
 
 
-class RecordsTest(unittest.TestCase):
+class NameTest(unittest.TestCase):
+    """A blueprint's name is a custom metadata record's name (DeveloperName)."""
+
+    def test_names_that_can_be_a_record_name(self):
+        for name in ('a', 'sales_accounts', 'A1_b2', 'x' * 40):
+            self.assertEqual([], reform_bundle.name_problems(name), name)
+
+    def test_names_that_cannot(self):
+        cases = {
+            'x' * 41: 'at most 40',
+            '1st_form': 'start with a letter',
+            '_form': 'start with a letter',
+            'sales-accounts': 'only letters, digits and underscores',
+            'sales accounts': 'only letters, digits and underscores',
+            'café': 'only letters, digits and underscores',
+            'unif__forms': 'two underscores together',
+            'forms_': 'end with an underscore',
+        }
+        for name, reason in cases.items():
+            self.assertIn(reason, ' '.join(reform_bundle.name_problems(name)), name)
+
+    def test_the_check_reports_a_bad_name_and_a_bad_reference(self):
+        errors, _, _ = checked({'blueprints': [
+            {'name': 'sales-accounts', 'sobjectName': 'Account'},
+            {'name': 'roles', 'sobjectName': 'OpportunityContactRole', 'elements': [
+                {'field': {'name': 'OpportunityId', 'pick': 'unif__deals'}}]},
+            {'name': 'x', 'sobjectName': 'Account', 'structure': {'nodes': {'a': 'sales-accounts'}, 'edges': []}},
+        ]})
+        self.assertIn('DeveloperName', one(errors, '"sales-accounts" cannot be a blueprint\'s name'))
+        one(errors, 'pick names unif__deals, which cannot be a blueprint\'s name: it may not have two underscores together')
+        one(errors, 'structure names sales-accounts, which cannot be a blueprint\'s name')
+
+    def test_two_names_that_differ_only_in_case(self):
+        errors, _, _ = checked({'blueprints': [{'name': 'Forms', 'sobjectName': 'Account'}, {'name': 'forms', 'sobjectName': 'Account'}]})
+        one(errors, 'another blueprint in the bundle has this name')
+
+
+class PlaceholderTest(unittest.TestCase):
+    def test_no_placeholder_is_filled(self):
+        errors, _, _ = checked({'blueprints': [{'name': 'u', 'sobjectName': 'User', 'elements': [
+            {'field': {'name': 'ProfileId', 'hidden': True, 'defaultValue': '{{profile:Standard User}}'}},
+            {'field': {'name': 'TimeZoneSidKey', 'hidden': True, 'defaultValue': '{{org:TimeZoneSidKey}}'}},
+            {'field': {'name': 'LocaleSidKey', 'hidden': True, 'defaultValue': '{{locale}}'}},
+        ]}]})
+        self.assertEqual(3, len(errors), errors)
+        self.assertIn('"defaultValue": "Standard User"', one(errors, '{{profile:Standard User}}: metadata cannot hold an org\'s Ids'))
+        one(errors, '{{org:TimeZoneSidKey}} cannot be stored as metadata')
+        one(errors, '{{locale}} is stored as written')
+
+    def test_a_record_named_instead_is_clean(self):
+        errors, warnings, _ = checked({'blueprints': [{'name': 'u', 'sobjectName': 'User', 'elements': [
+            {'field': {'name': 'ProfileId', 'hidden': True, 'defaultValue': 'Standard User'}},
+            {'field': {'name': 'UserRoleId', 'hidden': True, 'fixedValue': 'CEO'}},
+            {'field': {'name': 'ManagerId', 'defaultValue': 'Pat Example'}}]}]})
+        self.assertEqual([], errors)
+        self.assertEqual([], warnings, 'setup records are seen by the org\'s guard test')
+
+    def test_a_stored_name_of_an_ordinary_record_is_warned_of(self):
+        errors, warnings, _ = checked({'blueprints': [
+            {'name': 'deals', 'sobjectName': 'Opportunity', 'elements': [
+                {'field': {'name': 'AccountId', 'defaultValue': 'Acme'}},
+                {'field': {'name': 'CampaignId', 'fixedValue': '701000000000001AAA'}},
+                {'field': {'name': 'OwnerId', 'defaultValue': 'Sales queue'}},
+                {'field': {'name': 'Partner__c', 'defaultValue': 'Globex'}},
+                {'field': {'name': 'Distributor__c', 'lookupTo': 'Account', 'fixedValue': 'Initech'}},
+                {'field': {'name': 'Approver__c', 'lookupTo': 'User', 'defaultValue': 'Pat Example'}},
+                {'field': {'name': 'NextStep', 'defaultValue': 'Call them'}},
+                {'field': {'name': 'Pricebook2Id', 'defaultValue': ' '}},
+            ]},
+            {'name': 'x', 'sobjectName': 'Account', 'structure': {'nodes': {'deal': {'blueprint': {
+                'name': 'deals', 'parameters': [{'name': 'ContactId', 'defaultValue': 'Pat'}]}}}, 'edges': []}},
+        ]})
+        self.assertEqual([], errors)
+        self.assertEqual(2, len(warnings), warnings)
+        self.assertIn('the records AccountId points at', one(warnings, 'defaultValue "Acme" on AccountId is looked up by name'))
+        self.assertIn('among Account records', one(warnings, 'fixedValue "Initech" on Distributor__c'))
+        one(warnings, 'guard test sees no ordinary data')
+
+
+class RecordsTest(Folder):
     """A list of records, as an export holds them, is read like a bundle."""
 
-    def write(self, name, value):
-        path = os.path.join(HERE, name)
-        with open(path, 'w', encoding='utf-8') as handle:
-            json.dump(value, handle)
-        self.addCleanup(os.remove, path)
-        return path
-
-    def test_records_with_json_text(self):
+    def test_old_records_with_json_text(self):
         report = reform_bundle.Report()
         bundle = reform_bundle.from_records([
             {'Name': 'Cases', 'unif__Api_Name__c': 'cases', 'unif__Sobject_Name__c': 'Case',
@@ -173,12 +287,36 @@ class RecordsTest(unittest.TestCase):
         self.assertEqual({'name': 'cases', 'sobjectName': 'Case', 'elements': [{'field': {'name': 'Subject'}}]}, bundle['blueprints'][0])
         one(report.errors, 'cannot hold "filters"')
         one(report.errors, 'Columns__c is not valid JSON')
-        one(report.errors, 'Colour__c is not a field')
+        self.assertIn('Blueprint__mdt', one(report.errors, 'Colour__c is not a field'))
+
+    def test_metadata_records(self):
+        report = reform_bundle.Report()
+        bundle = reform_bundle.from_records([
+            {'attributes': {'type': 'unif__Blueprint__mdt'}, 'Id': 'm00000000000001AAA', 'DeveloperName': 'cases',
+             'MasterLabel': 'cases', 'Label': 'cases', 'NamespacePrefix': None, 'Language': 'en_US',
+             'QualifiedApiName': 'cases', 'SystemModstamp': '2026-12-15T00:00:00.000+0000',
+             'unif__Sobject_Name__c': 'Case', 'unif__Label__c': 'Support case',
+             'unif__Columns__c': '[{"name":"CaseNumber"}]'},
+            {'QualifiedApiName': 'unif__showcase', 'Sobject_Name__c': 'Account'},
+            {'QualifiedApiName': 'unif__Blueprint.other', 'Sobject_Name__c': 'Account'},
+        ], report)
+        self.assertEqual([], report.errors, 'the record\'s own keys are not fields')
+        self.assertEqual({'name': 'cases', 'sobjectName': 'Case', 'label': 'Support case', 'columns': [{'name': 'CaseNumber'}]},
+                         bundle['blueprints'][0], 'MasterLabel is the record\'s label, not the label key')
+        self.assertEqual(['cases', 'showcase', 'other'], [e['name'] for e in bundle['blueprints']])
+
+    def test_sf_data_query_output_in_utf16(self):
+        output = ' >   Warning: @salesforce/cli update available.\n' + json.dumps({'status': 0, 'result': {
+            'totalSize': 1, 'done': True, 'records': [{'attributes': {}, 'DeveloperName': 'contacts', 'unif__Sobject_Name__c': 'Contact'}]}})
+        path = self.write_bytes('stored.json', '﻿' + output, encoding='utf-16-le')
+        report = reform_bundle.Report()
+        self.assertEqual({'blueprints': [{'name': 'contacts', 'sobjectName': 'Contact'}]}, reform_bundle.load(path, report, 'stored'))
+        self.assertEqual([], report.errors)
 
     def test_a_stored_file_says_what_the_org_holds(self):
-        held = self.write('_held.json', [{'unif__Api_Name__c': 'contacts', 'unif__Sobject_Name__c': 'Contact',
-                                           'unif__Elements__c': json.dumps([{'field': {'name': 'Email'}}])}])
-        bundle = self.write('_bundle.json', {'blueprints': [{'name': 'x', 'sobjectName': 'Account', 'structure': {
+        held = self.write('held.json', [{'DeveloperName': 'contacts', 'unif__Sobject_Name__c': 'Contact',
+                                         'unif__Elements__c': json.dumps([{'field': {'name': 'Email'}}])}])
+        bundle = self.write('bundle.json', {'blueprints': [{'name': 'x', 'sobjectName': 'Account', 'structure': {
             'nodes': {'contact': {'blueprint': {'name': 'contacts', 'elements': [{'field': {'name': 'Email'}}]}}}, 'edges': []}}]})
         report = reform_bundle.Report()
         stored = reform_bundle.load(held, report, 'stored')['blueprints']
@@ -187,19 +325,88 @@ class RecordsTest(unittest.TestCase):
         result, _ = reform_bundle.check_bundle(reform_bundle.load(bundle, report, 'bundle'), ['contacts'], stored)
         one(result.errors, 'email already has an element in contacts')
 
-    def test_out_writes_utf8(self):
-        bundle = self.write('_out_bundle.json', {'blueprints': [{'name': 'a', 'sobjectName': 'Account', 'label': 'Café'}]})
-        out = os.path.join(HERE, '_out.apex')
-        self.addCleanup(lambda: os.path.exists(out) and os.remove(out))
-        self.assertEqual(0, reform_bundle.main(['apex', bundle, '--out', out]))
-        with open(out, 'rb') as handle:
-            text = handle.read()
-        self.assertTrue(text.startswith(b'// Stores Reform blueprints'), 'no byte-order mark')
-        text.decode('utf-8')
+    def test_a_create_names_a_stored_blueprint_that_makes_records(self):
+        held = self.write('held.json', [{'DeveloperName': 'people', 'Sobject_Name__c': 'Contact',
+                                         'Elements__c': json.dumps([{'field': {'name': 'AccountId', 'create': {'blueprint': 'firms'}}}])}])
+        bundle = self.write('bundle.json', {'blueprints': [{'name': 'roles', 'sobjectName': 'OpportunityContactRole',
+                                                            'elements': [{'field': {'name': 'ContactId', 'create': {'blueprint': 'people'}}}]}]})
+        code, printed, _ = run('check', bundle, '--stored-file', held)
+        self.assertEqual(1, code)
+        self.assertEqual(['ERROR blueprint roles: create names people, which has a create of its own: a record made from a lookup '
+                          'cannot make another, so Reform refuses this lookup', '1 errors, 0 warnings; 1 blueprints: roles'],
+                         printed.splitlines())
+
+
+class FilesTest(Folder):
+    """Each blueprint as a custom metadata file, as sf project retrieve writes one."""
+
+    BUNDLE = {'blueprints': [
+        {'name': 'cases', 'sobjectName': 'Case', 'label': 'Cases & <notes>', 'namingField': None, 'iconName': '',
+         'elements': [{'richtext': 'A <b>"high"</b> case & more: {!Owner.Name}'}, {'field': {'name': 'Subject'}}],
+         'columns': [{'name': 'CaseNumber', 'open': True}]},
+        {'name': 'explorer', 'sobjectName': 'Account', 'structure': {'nodes': {'case': 'cases'}, 'edges': []}},
+    ]}
+
+    def files(self, namespace):
+        bundle = self.write('bundle.json', self.BUNDLE)
+        out = os.path.join(self.folder, 'force-app', 'main', 'default')
+        code, printed, _ = run('files', bundle, '--out', out, '--namespace', namespace)
+        self.assertEqual(0, code)
+        folder = os.path.join(out, 'customMetadata')
+        command = printed.splitlines()[-1]
+        self.assertTrue(command.startswith('sf project deploy start --source-dir "'), command)
+        self.assertEqual(sorted(os.path.join(folder, name) for name in os.listdir(folder)), sorted(re.findall(r'--source-dir "([^"]+)"', command)),
+                         'the deploy command names each file written')
+        return folder
+
+    def values(self, path):
+        root = ElementTree.parse(path).getroot()
+        return root, {v.find(f'{METADATA}field').text: v.find(f'{METADATA}value').text for v in root.findall(f'{METADATA}values')}
+
+    def test_where_unif_is_installed(self):
+        folder = self.files('unif')
+        self.assertEqual(['unif__Blueprint.cases.md-meta.xml', 'unif__Blueprint.explorer.md-meta.xml'], sorted(os.listdir(folder)))
+        path = os.path.join(folder, 'unif__Blueprint.cases.md-meta.xml')
+        root, values = self.values(path)
+        self.assertEqual('cases', root.find(f'{METADATA}label').text, 'the label is the name')
+        self.assertEqual('false', root.find(f'{METADATA}protected').text)
+        self.assertEqual(['unif__Columns__c', 'unif__Elements__c', 'unif__Label__c', 'unif__Sobject_Name__c'], sorted(values),
+                         'a key with no value is left out')
+        self.assertEqual('Cases & <notes>', values['unif__Label__c'])
+        self.assertEqual(self.BUNDLE['blueprints'][0]['elements'], json.loads(values['unif__Elements__c']))
+        self.assertEqual('[{"name":"CaseNumber","open":true}]', values['unif__Columns__c'], 'compact JSON')
+
+    def test_the_bytes(self):
+        with open(os.path.join(self.files('unif'), 'unif__Blueprint.cases.md-meta.xml'), 'rb') as handle:
+            data = handle.read()
+        text = data.decode('utf-8')
+        self.assertTrue(text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" '
+                                        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">\n'
+                                        '    <label>cases</label>\n    <protected>false</protected>\n    <values>\n'
+                                        '        <field>unif__Columns__c</field>\n'), 'no byte-order mark, and the layout retrieve writes')
+        self.assertNotIn(b'\r', data)
+        self.assertTrue(text.endswith('    </values>\n</CustomMetadata>\n'))
+        self.assertIn('<value xsi:type="xsd:string">Cases &amp; &lt;notes&gt;</value>', text)
+        self.assertIn('A &lt;b&gt;\\"high\\"&lt;/b&gt; case &amp; more', text, 'quotes are left as they are')
+
+    def test_where_unify_is_source(self):
+        folder = self.files('none')
+        self.assertEqual(['Blueprint.cases.md-meta.xml', 'Blueprint.explorer.md-meta.xml'], sorted(os.listdir(folder)))
+        _, values = self.values(os.path.join(folder, 'Blueprint.explorer.md-meta.xml'))
+        self.assertEqual({'Sobject_Name__c': 'Account', 'Structure__c': '{"nodes":{"case":"cases"},"edges":[]}'}, values)
+
+    def test_no_files_for_a_bundle_with_errors(self):
+        bundle = self.write('broken.json', {'blueprints': [{'name': 'a-b', 'sobjectName': 'Account'}]})
+        out = os.path.join(self.folder, 'out')
+        self.assertEqual(1, run('files', bundle, '--out', out)[0])
+        self.assertFalse(os.path.exists(out))
+
+    def test_files_needs_a_folder(self):
+        self.assertEqual(1, run('files', self.write('bundle.json', self.BUNDLE))[0])
 
 
 class NavigatorCheckTest(unittest.TestCase):
-    """What the dry run lays over the stored blueprints and has Reform's trigger check."""
+    """What verify hands to ReformBlueprints.problemsOf."""
 
     def test_only_what_a_structure_adds_is_checked(self):
         checks = reform_bundle.navigator_checks({
@@ -251,104 +458,149 @@ class NavigatorCheckTest(unittest.TestCase):
         self.assertEqual('Name', reform_bundle.name_column_for('Id'))
 
     def test_the_bundle_carries_the_checks_to_the_apex(self):
-        with open(os.path.join(HERE, '..', 'examples', 'sales.json'), encoding='utf-8') as handle:
-            _, _, order = checked(json.load(handle))
-        checks = order[-1]['_checks']
+        _, _, entries = checked(example())
+        checks = entries[-1]['_checks']
         self.assertIn('node closed_deal', [c['where'] for c in checks])
         self.assertEqual(3, len(checks), 'the closed_deal overlay and the two filtered deal lists')
 
 
-class PlaceholderTest(unittest.TestCase):
-    def test_only_profile_and_org_placeholders(self):
-        errors, _, _ = checked({'blueprints': [{'name': 'u', 'sobjectName': 'User', 'elements': [
-            {'field': {'name': 'ProfileId', 'hidden': True, 'defaultValue': '{{profile:Standard User}}'}},
-            {'field': {'name': 'TimeZoneSidKey', 'hidden': True, 'defaultValue': '{{org:TimeZoneSidKey}}'}},
-            {'field': {'name': 'LocaleSidKey', 'hidden': True, 'defaultValue': '{{locale}}'}},
-        ]}]})
-        self.assertEqual(1, len(errors), errors)
-        one(errors, '{{locale}} is not a placeholder')
-
-    def test_the_apex_fills_them_with_a_bound_query(self):
-        _, order = reform_bundle.check_bundle({'blueprints': [{'name': 'u', 'sobjectName': 'User'}]}, [])
-        text = reform_bundle.apex(order, True)
-        self.assertIn('WHERE Name = :wantedValue', text, 'the profile name is bound, never written into the query')
-        self.assertIn("Schema.SObjectType.Organization.fields.getMap().containsKey", text, 'an org field is checked before it is queried')
+def literal_of(text):
+    """The text an Apex string expression ('...' + '...') holds."""
+    literal = text.split('String bundleJson = ', 1)[1].split(';\n', 1)[0]
+    pieces = re.findall(r"'((?:\\.|[^'\\])*)'", literal)
+    decoded = ''.join(re.sub(r"\\(.)", lambda m: {'n': '\n', 't': '\t'}.get(m.group(1), m.group(1)), p) for p in pieces)
+    return pieces, decoded
 
 
-class ReadTest(unittest.TestCase):
-    def write(self, name, data, encoding='utf-8'):
-        path = os.path.join(HERE, name)
-        with open(path, 'wb') as handle:
-            handle.write(data.encode(encoding))
-        self.addCleanup(os.remove, path)
-        return path
+class VerifyTest(Folder):
+    def apex(self, bundle, namespace='unif'):
+        _, entries = reform_bundle.check_bundle(bundle, [])
+        return reform_bundle.verify_apex(entries, namespace)
 
+    def test_where_unif_is_installed(self):
+        text = self.apex(example())
+        self.assertIn("String ns = 'unif__';", text)
+        self.assertIn("String table = ns + 'Blueprint__mdt';", text)
+        self.assertIn('= unif.ReformBlueprints.problems();', text)
+        self.assertIn('= unif.ReformBlueprints.problemsOf(sent);', text)
+        self.assertNotIn('__PREFIX__', text)
+        self.assertNotIn('__BLUEPRINTS__', text)
+
+    def test_where_unify_is_source(self):
+        text = self.apex(example(), 'none')
+        self.assertIn("String ns = '';", text)
+        self.assertIn('= ReformBlueprints.problems();', text)
+        self.assertIn('= ReformBlueprints.problemsOf(sent);', text)
+        self.assertNotIn('unif.', text)
+
+    def test_it_stores_nothing(self):
+        text = reform_bundle.APEX
+        for word in (r'\binsert\b', r'\bupdate\b', r'\bupsert\b', r'\bdelete\b', 'rollback', 'Savepoint', 'Api_Name__c',
+                     'Reform_Blueprint__c', 'blueprintType', 'newSObject'):
+            self.assertIsNone(re.search(word, text, re.I), word)
+
+    def test_it_compiles_at_an_older_api(self):
+        self.assertNotIn('??', reform_bundle.APEX)
+        self.assertNotIn('?.', reform_bundle.APEX)
+
+    def test_the_bundle_survives_the_apex_string(self):
+        bundle = {'blueprints': [
+            {'name': 'cases', 'sobjectName': 'Case', 'elements': [{'field': {'name': f'F{n}__c', 'defaultValue': "o'clock " * 20}} for n in range(30)]},
+            {'name': 'x', 'sobjectName': 'Case', 'structure': {'nodes': {'case': {'blueprint': {'name': 'cases', 'elements': [
+                {'visible': "Priority = 'High' AND Subject LIKE '%\\\\%'", 'richtext': "It's done.\nNext line: café — {!Owner.Name}"},
+            ] + [{'field': {'name': f'G{n}__c', 'defaultValue': "o'clock " * 20}} for n in range(10)]}}}, 'edges': []}},
+        ]}
+        pieces, decoded = literal_of(self.apex(bundle))
+        self.assertGreater(len(pieces), 1, 'long text is written in pieces')
+        self.assertNotIn('\n', ''.join(pieces), 'no raw line breaks inside an Apex string')
+        carried = json.loads(decoded)['blueprints']
+        self.assertEqual([{'name': 'cases'}, {'name': 'x', 'edges': [], 'checks': [
+            {'where': 'node case', 'definition': bundle['blueprints'][1]['structure']['nodes']['case']['blueprint']}]}], carried,
+            'only the names and what the navigator sends: the deployed files hold the rest')
+
+    def test_out_writes_utf8(self):
+        bundle = self.write('bundle.json', {'blueprints': [{'name': 'a', 'sobjectName': 'Account', 'label': 'Café'}]})
+        out = os.path.join(self.folder, 'verify.apex')
+        self.assertEqual(0, run('verify', bundle, '--out', out)[0])
+        with open(out, 'rb') as handle:
+            data = handle.read()
+        self.assertTrue(data.startswith(b'// Checks Reform blueprints'), 'no byte-order mark')
+        self.assertNotIn(b'\r', data)
+        data.decode('utf-8')
+
+    def test_the_example_fits_in_anonymous_apex(self):
+        self.assertLess(len(self.apex(example())), reform_bundle.APEX_LIMIT)
+
+    def test_no_apex_for_a_bundle_with_errors(self):
+        self.assertEqual(1, run('verify', self.write('broken.json', {'blueprints': [{'name': 'a'}]}))[0])
+
+    def test_the_old_command_says_where_it_went(self):
+        self.assertEqual(2, run('apex', self.write('bundle.json', {'blueprints': []}), '--dry-run')[0])
+
+
+class ReadTest(Folder):
     def output(self, *lines, success=True):
         logs = '\n'.join(f'12:00:00.1 (1)|USER_DEBUG|[{n}]|DEBUG|{line}' for n, line in enumerate(lines, 1))
         return ' >   Warning: @salesforce/cli update available.\n' + json.dumps({'status': 0, 'result': {
             'success': success, 'compiled': True, 'compileProblem': '', 'exceptionMessage': '', 'logs': logs}})
 
-    DONE = ('REFORM DONE (dry run, rolled back): 1 saved, 0 refused, 0 edge problems, '
-            '1 navigator definitions checked, 0 with problems, 0 not checked')
+    DONE = ('REFORM DONE: 1 saved, 0 missing, 0 refused, 0 edge problems, '
+            '1 navigator definitions checked, 0 with problems, 0 not checked, 0 other stored blueprints refused')
+
+    def read(self, name, text, encoding='utf-8'):
+        return reform_bundle.read_result(self.write_bytes(name, text, encoding))
 
     def test_all_well(self):
-        path = self.write('_ok.json', self.output('REFORM DRY RUN into Reform_Blueprint__c', 'REFORM SAVED a (new)', 'REFORM SENT x node a: OK', self.DONE))
-        lines, healthy = reform_bundle.read_result(path)
+        lines, healthy = self.read('ok.json', self.output('REFORM CHECKING 1 blueprints, as stored in unif__Blueprint__mdt',
+                                                          'REFORM SAVED a', 'REFORM SENT x node a: OK', self.DONE))
         self.assertTrue(healthy)
         self.assertEqual(4, len(lines))
 
     def test_nothing_read_is_not_all_well(self):
-        lines, healthy = reform_bundle.read_result(self.write('_empty.json', self.output()))
+        lines, healthy = self.read('empty.json', self.output())
         self.assertFalse(healthy, 'a successful run with no REFORM lines proves nothing')
         self.assertIn('No REFORM DONE line', lines[-1])
 
     def test_the_done_line_counts_decide(self):
-        done = self.DONE.replace('0 not checked', '2 not checked')
-        self.assertFalse(reform_bundle.read_result(self.write('_counts.json', self.output('REFORM SAVED a (new)', done)))[1])
+        for count in ('1 missing', '2 not checked', '1 other stored blueprints refused', '1 refused'):
+            what = count.split(' ', 1)[1]
+            done = re.sub(r'0 ' + re.escape(what) + r'\b', count, self.DONE, count=1)
+            self.assertNotEqual(self.DONE, done)
+            self.assertFalse(self.read('counts.json', self.output('REFORM SAVED a', done))[1], count)
 
     def test_powershell_utf16_and_a_problem(self):
-        text = self.output('REFORM SAVED a (new)', 'REFORM SENT x node a: stored element 2 of cases: Subject already has an element',
+        text = self.output('REFORM SAVED a', 'REFORM SENT x node a: stored element 2 of cases: Subject already has an element',
                            self.DONE.replace('0 with problems', '1 with problems'))
-        path = self.write('_ps.json', '﻿' + text, encoding='utf-16-le')
-        lines, healthy = reform_bundle.read_result(path)
+        lines, healthy = self.read('ps.json', '﻿' + text, encoding='utf-16-le')
         self.assertFalse(healthy)
         self.assertIn('already has an element', lines[1])
 
-    def test_refused_and_not_checked_fail(self):
-        for n, line in enumerate(('REFORM REFUSED a: no', 'REFORM NOT CHECKED x edge 1: no blueprint', 'REFORM EDGE x edge 1 (c under a, F): no')):
-            path = self.write(f'_bad{n}.json', self.output(line))
-            self.assertFalse(reform_bundle.read_result(path)[1], line)
+    def test_missing_refused_and_not_checked_fail(self):
+        for line in ('REFORM MISSING a: the org holds no blueprint of its own by this name. Was its file deployed?',
+                     'REFORM REFUSED a: Element 1: Account has no field named Nme',
+                     'REFORM REFUSED other (stored, not in this bundle; the org\'s test of its blueprints fails on it too): x',
+                     'REFORM NOT CHECKED x edge 1: no blueprint a is stored',
+                     'REFORM EDGE x edge 1 (c under a, F): no',
+                     'REFORM STOPPED: ReformBlueprints.problems() threw System.LimitException: too many'):
+            self.assertFalse(self.read('bad.json', self.output(line, self.DONE))[1], line)
+
+    def test_a_pipe_the_log_escaped_is_read_back(self):
+        lines, healthy = self.read('pipe.json', self.output(
+            'REFORM REFUSED a: Element 1: Contact has no field named X &#124; Element 2: no', self.DONE))
+        self.assertFalse(healthy)
+        self.assertEqual('REFORM REFUSED a: Element 1: Contact has no field named X | Element 2: no', lines[0])
 
     def test_a_compile_problem(self):
-        path = self.write('_compile.json', json.dumps({'result': {'compiled': False, 'line': 12, 'compileProblem': 'Unexpected token'}}))
-        lines, healthy = reform_bundle.read_result(path)
+        lines, healthy = self.read('compile.json', json.dumps({'result': {'compiled': False, 'line': 12, 'compileProblem': 'Unexpected token'}}))
         self.assertFalse(healthy)
         self.assertIn('line 12', lines[0])
+        self.assertEqual(1, len(lines))
 
-
-class ApexTest(unittest.TestCase):
-    def test_the_bundle_survives_the_apex_string(self):
-        bundle = {'blueprints': [{'name': 'a', 'sobjectName': 'Case', 'elements': [
-            {'visible': "Priority = 'High' AND Subject LIKE '%\\\\%'", 'richtext': "It's done.\nNext line: café — {!Owner.Name}"},
-        ] + [{'field': {'name': f'F{n}__c', 'defaultValue': "o'clock " * 20}} for n in range(30)]}]}
-        _, order = reform_bundle.check_bundle(bundle, [])
-        text = reform_bundle.apex(order, True)
-        self.assertIn('Boolean dryRun = true;', text)
-        literal = text.split('String bundleJson = ', 1)[1].split(';\n', 1)[0]
-        pieces = re.findall(r"'((?:\\.|[^'\\])*)'", literal)
-        self.assertGreater(len(pieces), 1, 'long text is written in pieces')
-        decoded = ''.join(re.sub(r"\\(.)", lambda m: {'n': '\n', 't': '\t'}.get(m.group(1), m.group(1)), p) for p in pieces)
-        self.assertEqual(bundle['blueprints'], json.loads(decoded)['blueprints'])
-        self.assertNotIn('\n', ''.join(pieces), 'no raw line breaks inside an Apex string')
-
-    def test_no_apex_for_a_bundle_with_errors(self):
-        path = os.path.join(HERE, '_broken.json')
-        with open(path, 'w', encoding='utf-8') as handle:
-            json.dump({'blueprints': [{'name': 'a'}]}, handle)
-        try:
-            self.assertEqual(1, reform_bundle.main(['apex', path]))
-        finally:
-            os.remove(path)
+    def test_a_compile_problem_with_the_class(self):
+        lines, healthy = self.read('compile.json', json.dumps({'result': {
+            'compiled': False, 'line': 60, 'compileProblem': 'Invalid type: unif.ReformBlueprints'}}))
+        self.assertFalse(healthy)
+        self.assertIn('--namespace none', lines[1])
 
 
 if __name__ == '__main__':

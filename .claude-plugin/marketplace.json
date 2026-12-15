@@ -9,7 +9,7 @@
     {
       "name": "unify",
       "source": "./",
-      "description": "Build Reform forms, tables and navigators for an org with the Unify package (namespace unif): the reform-blueprints skill, with a script that checks a bundle of blueprints and writes the Apex that stores it."
+      "description": "Build Reform forms, tables and navigators for an org with the Unify package (namespace unif): the reform-blueprints skill, with a script that checks a bundle of blueprints, writes them as metadata files to deploy, and writes the Apex that checks them once deployed."
     }
   ]
 }

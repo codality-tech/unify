@@ -1,41 +1,66 @@
 """
-Checks a bundle of Reform blueprints offline, and writes the anonymous Apex that stores it.
+Checks Reform blueprints offline, writes them as metadata files, and checks them once deployed.
+
+It writes the bundle as custom metadata files to deploy, and the anonymous Apex that checks the
+blueprints once they are deployed.
 
   python reform_bundle.py check bundle.json [--stored name1,name2] [--stored-file stored.json]
-  python reform_bundle.py apex bundle.json [--dry-run] [--stored-file stored.json] --out store.apex
-  sf apex run --file store.apex --json > result.json      (contacts the org: ask first)
+  python reform_bundle.py files bundle.json --out force-app/main/default [--namespace unif|none]
+  sf project deploy start --source-dir <each file written> --json     (contacts the org: ask first)
+  python reform_bundle.py verify bundle.json --out verify.apex [--namespace unif|none]
+  sf apex run --file verify.apex --json > result.json                 (contacts the org: ask first)
   python reform_bundle.py read result.json
 
-A bundle is {"blueprints": [...]}: each entry becomes one Reform_Blueprint__c record (see SKILL.md).
-A list of records keyed by field API name (unif__Api_Name__c, unif__Elements__c as JSON text...), as
-an export holds them, is read as well. --stored-file names an export of what the org already holds.
+A bundle is {"blueprints": [...]}: each entry becomes one record of the custom metadata type
+Blueprint__mdt (unif__Blueprint__mdt where Unify is installed; see SKILL.md), and its name is the
+record's name (DeveloperName). A list of records keyed by field API name is read as well: an export
+or a query of Blueprint__mdt (DeveloperName or QualifiedApiName, unif__Elements__c as JSON text...),
+`sf data query --json` output, or the old Reform_Blueprint__c records (Api_Name__c), for moving them
+over. --stored-file names such an export of what the org already holds.
+
+check covers what nothing in the org checks before a person opens the component: unknown keys
+(Reform ignores them), keys a stored record cannot hold, names that cannot be a record's name,
+placeholders, a lookup made from a blueprint that makes a record of its own, a structure's edges,
+opens and {~alias} references, and the length of each field. It warns of a stored lookup value
+that names an ordinary record, which the org's guard test cannot see. Fields, rules and paths are
+the org's to check.
+
+files writes one file per blueprint, <out>/customMetadata/unif__Blueprint.<name>.md-meta.xml (no
+unif__ with --namespace none), as `sf project retrieve` writes one. All of them deploy at once, so
+their order does not matter. A deployed file replaces the whole record: a key left out of the
+bundle is cleared, where the old store script kept what was stored.
+
+Nothing checks a blueprint when it is deployed. The org's own test does, when the org's tests run:
+  Assert.areEqual(new Map<String, List<String>>(), unif.ReformBlueprints.problems());
+verify writes Apex to run after the deployment. It stores nothing. It:
+- says of each blueprint whether the org holds it (MISSING when not), and what
+  ReformBlueprints.problems() finds wrong with it (REFUSED) or not (SAVED); also any other stored
+  blueprint with problems, since the org's test fails on that one too;
+- checks each edge against the org's schema (EDGE);
+- hands what the navigator will send (a node's own definition, an edge's filter or opens path, the
+  start filter, an action's showWhen) to ReformBlueprints.problemsOf, which lays it over the stored
+  blueprint as the server lays it (SENT).
+--namespace says how the Apex names Unify's class: unif.ReformBlueprints where Unify is installed
+(the default), ReformBlueprints where it is source with no namespace. Apex cannot choose at run
+time. The verify Apex was written for Unify 0.5.0 before that version was built, and has not been
+run yet. `read` prints the REFORM lines of `sf apex run --json` output and exits 1 when anything is
+missing, was refused, failed a check or could not be checked.
+
 Write the Apex with --out: PowerShell's > writes UTF-16, which sf cannot read.
-
-The check covers what the org does not: unknown keys (Reform ignores them), keys a stored record
-cannot hold, a structure's edges, opens and {~alias} references, placeholders, and the order of
-saving. Fields, rules and paths are the org's to check. The Apex:
-- fills {{profile:Name}} (that profile's Id) and {{org:Field}} (a field of Organization), and
-  refuses a blueprint with one it cannot fill;
-- saves each blueprint through Reform's own trigger, which refuses one with a mistake and says why;
-- checks each edge against the org's schema;
-- lays what the navigator will send (a node's own definition, an edge's filter or opens path, the
-  start filter) over what the org holds, as ReformDefinition.over and ReformPlan.applyParameters
-  do, and saves it as a throwaway blueprint so that the trigger checks it, then rolls it back.
-
-The Apex looks up whether the org has Unify installed (unif__ names) or as source (no namespace),
-and its first line says which. Both have been run: Unify's scratch org, and an org with Unify
-0.3.0-5 installed. A key present in an entry is written, a key set to null clears its field, and a
-key left out keeps what is stored. With --dry-run it rolls everything back at the end. `read`
-prints the REFORM lines of `sf apex run --json` output and exits 1 when anything failed.
 """
 import argparse
 import difflib
+import html
 import json
+import os
 import re
 import sys
+from xml.sax.saxutils import escape
 
-STORED = {
-    'name': 'Api_Name__c',
+TYPE = 'Blueprint'  # the custom metadata type, Blueprint__mdt
+# A stored blueprint's keys, each with its field on Blueprint__mdt. Its name is the record's name
+# (DeveloperName), not a field.
+FIELDS = {
     'sobjectName': 'Sobject_Name__c',
     'label': 'Label__c',
     'pluralLabel': 'Label_Plural__c',
@@ -46,10 +71,13 @@ STORED = {
     'columns': 'Columns__c',
     'structure': 'Structure__c',
 }
-# The longest JSON each long text field takes.
-LIMITS = {'elements': 20000, 'columns': 2000, 'structure': 131072}
+STORED = {'name'} | set(FIELDS)
+# The longest JSON each long text field takes; every other field takes 255 characters.
+LIMITS = {'elements': 20000, 'columns': 20000, 'structure': 131072}
+TEXT_LIMIT = 255
+NAME_LIMIT = 40
 SENT_ONLY = {'filters', 'parameters', 'createable', 'updateable', 'deleteable'}
-DEFINITION = (set(STORED) - {'structure'}) | SENT_ONLY
+DEFINITION = (STORED - {'structure'}) | SENT_ONLY
 ELEMENT = {'width', 'visible', 'field', 'heading', 'richtext'}
 FIELD = {'name', 'label', 'required', 'hidden', 'defaultValue', 'fixedValue', 'createable', 'updateable', 'lookupTo', 'create', 'pick'}
 CREATE = {'blueprint', 'fill'}
@@ -102,6 +130,22 @@ def as_list(report, where, value, what):
         report.error(where, f'{what} must be a JSON list')
         return []
     return value
+
+
+def name_problems(name):
+    """Why a name cannot be a blueprint's: it is a custom metadata record's name (DeveloperName)."""
+    reasons = []
+    if len(name) > NAME_LIMIT:
+        reasons.append(f'it has {len(name)} characters, and a name takes at most {NAME_LIMIT}')
+    if not re.match(r'[A-Za-z]', name):
+        reasons.append('it must start with a letter')
+    if re.search(r'[^A-Za-z0-9_]', name):
+        reasons.append('it may hold only letters, digits and underscores')
+    if '__' in name:
+        reasons.append('it may not have two underscores together')
+    if name.endswith('_'):
+        reasons.append('it may not end with an underscore')
+    return reasons
 
 
 def blueprint_name(spec):
@@ -167,6 +211,8 @@ def check_definition(report, where, definition, named, stored_entry):
                 keys_known(report, f'{here} {kind}', element[kind], CONTENT, kind)
         if element.get('field') is not None:
             name = check_field(report, here, element.get('field'), named)
+            if stored_entry and isinstance(element.get('field'), dict):
+                check_named_values(report, here, element['field'])
             if name:
                 if name.lower() in fields:
                     report.error(here, f'{name} already has an element')
@@ -185,6 +231,52 @@ def check_definition(report, where, definition, named, stored_entry):
         else:
             report.error(f'{where} filter {at}', 'a filter is a rule written as text')
     return fields
+
+
+AN_ID = re.compile(r'^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$')  # what ReformPlan.typed reads as an Id
+# Setup records, which an Apex test sees without SeeAllData; and lookups known to point at them.
+SETUP_OBJECTS = {'profile', 'user', 'group', 'queue', 'recordtype', 'userrole'}
+SETUP_LOOKUPS = {'profileid', 'userroleid', 'recordtypeid', 'ownerid', 'managerid', 'delegatedapproverid',
+                 'createdbyid', 'lastmodifiedbyid', 'userid', 'groupid', 'queueid'}
+
+
+def check_named_values(report, where, spec):
+    """
+    A stored lookup value that is not an Id is looked up by name, as the user, in the object the
+    lookup points at (lookupTo, else the first). The org's guard test runs as an Apex test, which sees
+    no ordinary data, so a name of an ordinary record fails it. Offline the object is known only from
+    lookupTo, or guessed from a standard field's name (AccountId); a custom lookup without lookupTo
+    is not reported.
+    """
+    field = spec.get('name')
+    if not isinstance(field, str) or not field.strip():
+        return
+    field = field.strip()
+    target = spec.get('lookupTo').strip() if isinstance(spec.get('lookupTo'), str) and spec['lookupTo'].strip() else None
+    if target:
+        ordinary = target.lower() not in SETUP_OBJECTS
+        among = f'{target} records'
+    else:
+        ordinary = field.endswith('Id') and len(field) > 2 and not field.lower().endswith('__c') and field.lower() not in SETUP_LOOKUPS
+        among = f'the records {field} points at'
+    if not ordinary:
+        return
+    for key in ('defaultValue', 'fixedValue'):
+        value = spec.get(key)
+        if isinstance(value, str) and value.strip() and not AN_ID.match(value.strip()):
+            report.warn(where, f'{key} "{value}" on {field} is looked up by name, as the user, among {among}. The org\'s '
+                               'guard test sees no ordinary data, so it fails on every deploy. Name only setup records '
+                               '(Profile, User, Group or queue, RecordType, UserRole), or leave the value out')
+
+
+def makes_records(entry):
+    """Whether a blueprint has a lookup that makes its record (create)."""
+    elements = entry.get('elements') if isinstance(entry, dict) else None
+    for element in elements if isinstance(elements, list) else []:
+        field = element.get('field') if isinstance(element, dict) else None
+        if isinstance(field, dict) and field.get('create') is not None:
+            return True
+    return False
 
 
 def no_alias(report, where, rule, what):
@@ -229,8 +321,8 @@ def check_structure(report, where, structure, stored_fields):
             if blueprint.get('sobjectName'):
                 nodes[alias] = 'object:' + str(blueprint['sobjectName'])
                 if blueprint.get('elements') or blueprint.get('columns'):
-                    report.warn(here, 'an inline blueprint is checked only when the navigator draws it: '
-                                      'store it, so that saving checks its fields')
+                    report.warn(here, 'an inline blueprint is checked only when the navigator draws it (or by verify): '
+                                      'store it, so that the org\'s test checks its fields')
             elif base:
                 nodes[alias] = 'blueprint:' + base
                 named.append(base)
@@ -379,12 +471,29 @@ def check_actions(report, where, actions):
             report.error(here, "showWhen must be a filter, such as Status__c = 'Draft'")
 
 
+# Keys of an export that are the record's own, not one of its fields. The name is read from them.
+SYSTEM_KEYS = {'id', 'name', 'attributes', 'developername', 'qualifiedapiname', 'masterlabel', 'label',
+               'namespaceprefix', 'language', 'systemmodstamp', 'api_name__c'}
+
+
+def record_name(lowered):
+    """A record's blueprint name: DeveloperName, else QualifiedApiName without any namespace, else the old Api_Name__c."""
+    if lowered.get('developername'):
+        return lowered['developername']
+    qualified = lowered.get('qualifiedapiname')
+    if isinstance(qualified, str) and qualified:
+        last = qualified.rsplit('.', 1)[-1]
+        return last.split('__', 1)[1] if '__' in last else last
+    return lowered.get('api_name__c')
+
+
 def from_records(records, report, where='records'):
     """
-    Blueprint records, as an export or a query holds them (keyed by field API name, with or without
-    unif__, JSON fields as text or as JSON), turned into a bundle.
+    Blueprint records, as an export or a query holds them, turned into a bundle: Blueprint__mdt
+    records (named by DeveloperName or QualifiedApiName), or the old Reform_Blueprint__c ones (named
+    by Api_Name__c). Keyed by field API name, with or without unif__, JSON fields as text or as JSON.
     """
-    by_field = {field.lower(): key for key, field in STORED.items()}
+    by_field = {field.lower(): key for key, field in FIELDS.items()}
     sent_only = {'filters__c': 'filters', 'parameters__c': 'parameters', 'createable__c': 'createable',
                  'updateable__c': 'updateable', 'deleteable__c': 'deleteable'}
     entries = []
@@ -392,21 +501,25 @@ def from_records(records, report, where='records'):
         if not isinstance(record, dict):
             report.error(f'{where} {at}', 'a record must be a JSON object keyed by field API name')
             continue
-        name = record.get('unif__Api_Name__c', record.get('Api_Name__c'))
-        here = f'{where} {name or at}'
-        entry = {}
+        lowered = {}
         for field, value in record.items():
             bare = field[6:] if field.lower().startswith('unif__') else field
-            if bare.lower() in ('id', 'name', 'attributes'):
+            lowered[bare.lower()] = value
+        name = record_name(lowered)
+        here = f'{where} {name or at}'
+        entry = {'name': name} if name else {}
+        for field, value in record.items():
+            bare = field[6:] if field.lower().startswith('unif__') else field
+            if bare.lower() in SYSTEM_KEYS:
                 continue
             key = by_field.get(bare.lower())
             if key is None:
                 lost = sent_only.get(bare.lower())
                 if lost:
-                    report.error(here, f'{field} is not a field of Reform_Blueprint__c: a stored blueprint cannot hold "{lost}". '
+                    report.error(here, f'{field} is not a field of {TYPE}__mdt: a stored blueprint cannot hold "{lost}". '
                                        'Lay it over in a structure node, or narrow the table with a fixedValue on a field element')
                 else:
-                    report.error(here, f'{field} is not a field of Reform_Blueprint__c')
+                    report.error(here, f'{field} is not a field of {TYPE}__mdt')
                 continue
             if key in LIMITS and isinstance(value, str):
                 try:
@@ -419,21 +532,43 @@ def from_records(records, report, where='records'):
     return {'blueprints': entries}
 
 
+def read_text(path):
+    """A file's text, as UTF-8 or as the UTF-16 that PowerShell's > writes."""
+    with open(path, 'rb') as handle:
+        raw = handle.read()
+    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return raw.decode('utf-16')
+    return raw.decode('utf-8-sig', errors='replace')
+
+
 def load(path, report, where):
-    """A bundle ({"blueprints": [...]}) or a list of records, from a file."""
-    with open(path, encoding='utf-8') as handle:
+    """
+    A bundle ({"blueprints": [...]}) or records, from a file: a list of them, or `sf data query
+    --json` output (warning lines before its JSON are passed over).
+    """
+    text = read_text(path)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as malformed:
+        starts = [at for at in (text.find('{'), text.find('[')) if at > 0]
         try:
-            data = json.load(handle)
-        except json.JSONDecodeError as malformed:
+            data = json.loads(text[min(starts):]) if starts else None
+        except json.JSONDecodeError:
+            data = None
+        if data is None:
             report.error(where, f'not valid JSON: {malformed}')
             return None
+    if isinstance(data, dict) and 'blueprints' not in data:
+        held = data.get('result') if isinstance(data.get('result'), dict) else data
+        if isinstance(held.get('records'), list):
+            data = held['records']
     return from_records(data, report, where) if isinstance(data, list) else data
 
 
 def check_bundle(bundle, stored, stored_entries=(), report=None):
     """
-    The report, and the entries in the order to save them, each with its edges for the org. `stored`
-    names blueprints the org already has; `stored_entries` are their definitions, when known.
+    The report, and the bundle's entries, each with its edges and navigator checks for the org.
+    `stored` names blueprints the org already has; `stored_entries` are their definitions, when known.
     """
     report = report or Report()
     if not isinstance(bundle, dict) or not isinstance(bundle.get('blueprints'), list):
@@ -448,30 +583,41 @@ def check_bundle(bundle, stored, stored_entries=(), report=None):
             report.error(where, 'must be a JSON object')
             continue
         if not isinstance(name, str) or not name.strip():
-            report.error(where, 'needs a name: its API name')
+            report.error(where, 'needs a name: the record\'s name (DeveloperName)')
             continue
+        reasons = name_problems(name)
+        if reasons:
+            report.error(where, f'"{name}" cannot be a blueprint\'s name, which is a custom metadata record\'s name '
+                                f'(DeveloperName): ' + '; '.join(reasons))
         if name.lower() in by_name:
-            report.error(where, 'another blueprint in the bundle has this name')
+            report.error(where, 'another blueprint in the bundle has this name (names are matched in any case)')
             continue
         if not isinstance(entry.get('sobjectName'), str) or not entry['sobjectName'].strip():
             report.error(where, 'needs an sobjectName, even when it only holds a structure')
         by_name[name.lower()] = entry
         entries.append(entry)
 
-    stored_fields, needs, edges_of = {}, {}, {}
+    stored_fields, needs, edges_of, known_entries = {}, {}, {}, {}
     for entry in stored_entries:
         if isinstance(entry, dict) and isinstance(entry.get('name'), str) and entry['name'].lower() not in by_name:
             stored_fields[entry['name'].lower()] = check_definition(Report(), 'stored', entry, [], stored_entry=True)
+            known_entries[entry['name'].lower()] = entry
+    known_entries.update(by_name)
     for entry in entries:
         named = []
         where = f'blueprint {entry["name"]}'
         stored_fields[entry['name'].lower()] = check_definition(report, where, entry, named, stored_entry=True)
         needs[entry['name'].lower()] = named
-        for key, limit in LIMITS.items():
-            if entry.get(key) is not None:
-                size = len(json.dumps(entry[key], separators=(',', ':'), ensure_ascii=False))
-                if size > limit:
-                    report.error(where, f'{key} is {size} characters as compact JSON, and the field takes {limit}')
+        for key, field in FIELDS.items():
+            value = entry.get(key)
+            if value is None:
+                continue
+            if key in LIMITS:
+                size = len(json.dumps(value, separators=(',', ':'), ensure_ascii=False))
+                if size > LIMITS[key]:
+                    report.error(where, f'{key} is {size} characters as compact JSON, and the field takes {LIMITS[key]}')
+            elif len(value if isinstance(value, str) else json.dumps(value)) > TEXT_LIMIT:
+                report.error(where, f'{key} is longer than the {TEXT_LIMIT} characters {field} takes')
     for entry in entries:
         if entry.get('structure') is not None:
             where = f'blueprint {entry["name"]} structure'
@@ -481,19 +627,25 @@ def check_bundle(bundle, stored, stored_entries=(), report=None):
 
     known = set(by_name) | {s.lower() for s in stored}
     for name, named in needs.items():
+        where = f'blueprint {by_name[name]["name"]}'
         for how, target in named:
-            if target.lower() not in known:
-                report.warn(f'blueprint {by_name[name]["name"]}', f'{how} names {target}, which is not in the bundle: '
-                                                                  'it must be stored already (say so with --stored or --stored-file)')
+            reasons = name_problems(target)
+            if reasons:
+                report.error(where, f'{how} names {target}, which cannot be a blueprint\'s name: ' + '; '.join(reasons))
+            elif target.lower() not in known:
+                report.warn(where, f'{how} names {target}, which is not in the bundle: '
+                                   'the org must hold it already (say so with --stored or --stored-file)')
+            elif how == 'create' and makes_records(known_entries.get(target.lower())):
+                report.error(where, f'create names {target}, which has a create of its own: a record made from a lookup '
+                                    'cannot make another, so Reform refuses this lookup')
     for entry in entries:
         check_placeholders(report, f'blueprint {entry["name"]}', entry)
-    order = save_order(report, entries, needs, by_name)
-    for entry in order:
+    for entry in entries:
         entry_edges = edges_of.get(entry['name'].lower())
         if entry_edges is not None:
             entry['_edges'] = entry_edges
             entry['_checks'] = navigator_checks(entry['structure'])
-    return report, order
+    return report, entries
 
 
 FAKE_ID = '001000000000000AAA'  # a well-formed Id, for a rule that only has to read
@@ -530,8 +682,8 @@ def navigator_checks(structure):
     """
     The definitions the navigator sends where a structure adds to a stored blueprint: a node's own
     definition, an edge's list with a filter or an opens path, the start list with its filter, and
-    the record read with an action's showWhen rule. The Apex lays each over what the org holds and
-    saves it as a throwaway, so that Reform's trigger checks it.
+    the record read with an action's showWhen rule. The verify Apex hands each to
+    ReformBlueprints.problemsOf, which lays it over the stored blueprint as the server lays it.
     """
     if not isinstance(structure, dict):
         return []
@@ -580,411 +732,342 @@ def navigator_checks(structure):
 
 
 PLACEHOLDER = re.compile(r'\{\{([^}]*)\}\}')
-PLACEHOLDER_KINDS = re.compile(r'^(profile|org):[^}]+$')
 
 
 def check_placeholders(report, where, value):
-    """{{profile:Name}} and {{org:Field}} are filled from the org when stored; anything else in {{ }} is not."""
+    """
+    Nothing fills a {{...}} placeholder: older versions of this skill filled {{profile:Name}} and
+    {{org:Field}} when they stored a record, and metadata cannot hold an org's Ids.
+    """
     if isinstance(value, dict):
-        for key, item in value.items():
+        for item in value.values():
             check_placeholders(report, where, item)
     elif isinstance(value, list):
         for item in value:
             check_placeholders(report, where, item)
     elif isinstance(value, str):
         for inside in PLACEHOLDER.findall(value):
-            if not PLACEHOLDER_KINDS.match(inside.strip()):
-                report.error(where, f'{{{{{inside}}}}} is not a placeholder the store script fills: use {{{{profile:Name}}}} or {{{{org:Field}}}}')
-
-
-def save_order(report, entries, needs, by_name):
-    """Each blueprint after every blueprint of the bundle it names; structures after the rest."""
-    order, state = [], {}
-
-    def place(name, trail):
-        if state.get(name) == 'done':
-            return
-        if state.get(name) == 'busy':
-            if trail and trail[-1] == name:
-                report.warn(f'blueprint {by_name[name]["name"]}', 'it names itself: store it once without that, then with it')
+            kind, _, rest = inside.strip().partition(':')
+            token = '{{' + inside + '}}'
+            if kind.strip().lower() == 'profile' and rest.strip():
+                report.error(where, f'{token}: metadata cannot hold an org\'s Ids, and nothing fills a placeholder. '
+                                    f'Give the record\'s name as the lookup\'s value instead: "defaultValue": "{rest.strip()}"')
+            elif kind.strip().lower() == 'org':
+                report.error(where, f'{token} cannot be stored as metadata: nothing fills it, and Reform has nothing in its '
+                                    'place. Write the value itself, or leave the field out')
             else:
-                report.error(f'blueprint {by_name[name]["name"]}', 'blueprints that name each other: ' + ' -> '.join(trail + [name]))
-            return
-        state[name] = 'busy'
-        for _, target in needs.get(name, []):
-            if target.lower() in by_name and target.lower() != name:
-                place(target.lower(), trail + [name])
-            elif target.lower() == name:
-                report.warn(f'blueprint {by_name[name]["name"]}', 'it names itself: store it once without that, then with it')
-        state[name] = 'done'
-        order.append(by_name[name])
+                report.error(where, f'{token} is stored as written: nothing fills a placeholder')
 
-    plain = [e for e in entries if e.get('structure') is None]
-    for entry in plain + [e for e in entries if e.get('structure') is not None]:
-        place(entry['name'].lower(), [])
-    return order
+
+def record_file(entry, prefix):
+    """One blueprint as a custom metadata file, as `sf project retrieve` writes one (and Reform's builder)."""
+    values = []
+    for key, field in FIELDS.items():
+        value = entry.get(key)
+        if value is None:
+            continue
+        if key in LIMITS:
+            text = json.dumps(value, separators=(',', ':'), ensure_ascii=False)
+        else:
+            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        if text.strip():
+            values.append((prefix + field, text))
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+        'xmlns:xsd="http://www.w3.org/2001/XMLSchema">',
+        f'    <label>{escape(entry["name"])}</label>',
+        '    <protected>false</protected>',
+    ]
+    for field, text in sorted(values):
+        lines += [
+            '    <values>',
+            f'        <field>{field}</field>',
+            f'        <value xsi:type="xsd:string">{escape(text)}</value>',
+            '    </values>',
+        ]
+    lines.append('</CustomMetadata>')
+    return '\n'.join(lines) + '\n'
+
+
+def prefix_of(namespace):
+    return 'unif__' if namespace == 'unif' else ''
+
+
+def write_files(entries, out, namespace):
+    """Writes each blueprint's file under <out>/customMetadata, and returns the paths written."""
+    prefix = prefix_of(namespace)
+    folder = os.path.join(out, 'customMetadata')
+    os.makedirs(folder, exist_ok=True)
+    paths = []
+    for entry in entries:
+        path = os.path.join(folder, f'{prefix}{TYPE}.{entry["name"]}.md-meta.xml')
+        with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write(record_file(entry, prefix))
+        paths.append(path)
+    return paths
 
 
 # The Apex. Straight-line code: anonymous Apex runs at an older API version, so no ?? and no ?.
-APEX = r"""// Stores Reform blueprints: written by reform_bundle.py. Each line it prints starts with REFORM.
-Boolean dryRun = __DRY__;
+APEX = r"""// Checks Reform blueprints after their files are deployed: written by reform_bundle.py verify. It
+// stores nothing. Each line it prints starts with REFORM.
 String bundleJson = __BUNDLE__;
+List<Object> entries = (List<Object>) ((Map<String, Object>) JSON.deserializeUntyped(bundleJson)).get('blueprints');
+String ns = '__PREFIX__';
+String table = ns + 'Blueprint__mdt';
+String objectField = ns + 'Sobject_Name__c';
+String elementsField = ns + 'Elements__c';
+String columnsField = ns + 'Columns__c';
+Map<String, SObjectType> everything = Schema.getGlobalDescribe();
+System.debug('REFORM CHECKING ' + entries.size() + ' blueprints, as stored in ' + table);
 
-// Placeholders: {{profile:Name}} is that profile's Id, {{org:Field}} a field of this org's Organization.
-Map<String, String> unfilled = new Map<String, String>();
-Map<String, String> filledValues = new Map<String, String>();
-Matcher placeholder = Pattern.compile('\\{\\{(profile|org):([^}]+)\\}\\}').matcher(bundleJson);
-while (placeholder.find()) {
-  String token = placeholder.group(0);
-  if (filledValues.containsKey(token) || unfilled.containsKey(token)) {
+// Every stored blueprint the run reads: the bundle's own, those its edges join, those its checks lay over.
+Set<String> names = new Set<String>();
+for (Object each : entries) {
+  Map<String, Object> entry = (Map<String, Object>) each;
+  names.add(String.valueOf(entry.get('name')).toLowerCase());
+  List<Object> edges = entry.get('edges') instanceof List<Object> ? (List<Object>) entry.get('edges') : new List<Object>();
+  for (Object edgeValue : edges) {
+    Map<String, Object> edge = (Map<String, Object>) edgeValue;
+    for (String side : new List<String>{ 'parent', 'child' }) {
+      String ref = (String) edge.get(side);
+      if (ref.startsWith('blueprint:')) {
+        names.add(ref.substringAfter('blueprint:').toLowerCase());
+      }
+    }
+  }
+  List<Object> checks = entry.get('checks') instanceof List<Object> ? (List<Object>) entry.get('checks') : new List<Object>();
+  for (Object checkValue : checks) {
+    Object baseName = ((Map<String, Object>) ((Map<String, Object>) checkValue).get('definition')).get('name');
+    if (baseName != null) {
+      names.add(String.valueOf(baseName).trim().toLowerCase());
+    }
+  }
+}
+// Long text is read with a query (getAll() cuts it at 255 characters). Where a package and the org
+// both hold a blueprint by one name, the org's own is the one Reform finds.
+Map<String, SObject> stored = new Map<String, SObject>();
+for (SObject row : Database.query('SELECT DeveloperName, NamespacePrefix, ' + objectField + ', ' + elementsField + ', ' + columnsField + ' FROM ' + table + ' WHERE DeveloperName IN :names')) {
+  String key = ((String) row.get('DeveloperName')).toLowerCase();
+  if (!stored.containsKey(key) || String.isBlank((String) row.get('NamespacePrefix'))) {
+    stored.put(key, row);
+  }
+}
+
+// What Reform finds wrong with every stored blueprint, as the org's own test asks it.
+Map<String, List<String>> wrongByName = new Map<String, List<String>>();
+Map<String, String> shownName = new Map<String, String>();
+String stoppedBy = null;
+try {
+  Map<String, List<String>> found = __BLUEPRINTS__.problems();
+  for (String key : found.keySet()) {
+    wrongByName.put(key.toLowerCase(), found.get(key));
+    shownName.put(key.toLowerCase(), key);
+  }
+} catch (Exception failed) {
+  stoppedBy = failed.getTypeName() + ': ' + failed.getMessage();
+  System.debug('REFORM STOPPED: ReformBlueprints.problems() threw ' + stoppedBy);
+}
+Integer saved = 0;
+Integer missing = 0;
+Integer refused = 0;
+Integer notChecked = 0;
+Set<String> inBundle = new Set<String>();
+for (Object each : entries) {
+  String name = String.valueOf(((Map<String, Object>) each).get('name'));
+  String key = name.toLowerCase();
+  inBundle.add(key);
+  SObject row = stored.get(key);
+  if (row == null || String.isNotBlank((String) row.get('NamespacePrefix'))) {
+    missing++;
+    System.debug('REFORM MISSING ' + name + ': the org holds no blueprint of its own by this name. Was its file deployed?');
+  } else if (stoppedBy != null) {
+    notChecked++;
+    System.debug('REFORM NOT CHECKED ' + name + ': ReformBlueprints.problems() threw ' + stoppedBy);
+  } else if (wrongByName.containsKey(key)) {
+    refused++;
+    System.debug('REFORM REFUSED ' + name + ': ' + String.join(wrongByName.get(key), ' | '));
+  } else {
+    saved++;
+    System.debug('REFORM SAVED ' + name);
+  }
+}
+Integer othersRefused = 0;
+for (String key : wrongByName.keySet()) {
+  if (!inBundle.contains(key)) {
+    othersRefused++;
+    System.debug('REFORM REFUSED ' + shownName.get(key) + ' (stored, not in this bundle; the org\'s test of its blueprints fails on it too): ' + String.join(wrongByName.get(key), ' | '));
+  }
+}
+
+// Each edge against the schema: the field is on the child's object, is a lookup, and points at the
+// parent's object. A node is an object ('object:Account') or a stored blueprint ('blueprint:x').
+Integer edgeProblems = 0;
+for (Object each : entries) {
+  Map<String, Object> entry = (Map<String, Object>) each;
+  if (!(entry.get('edges') instanceof List<Object>)) {
     continue;
   }
-  String wantedValue = placeholder.group(2).trim();
-  String value = null;
-  if (placeholder.group(1) == 'profile') {
-    List<Profile> profiles = [SELECT Id FROM Profile WHERE Name = :wantedValue LIMIT 1];
-    if (profiles.isEmpty()) {
-      unfilled.put(token, 'there is no profile named ' + wantedValue);
-    } else {
-      value = profiles[0].Id;
-    }
-  } else if (!Schema.SObjectType.Organization.fields.getMap().containsKey(wantedValue.toLowerCase())) {
-    unfilled.put(token, 'Organization has no field ' + wantedValue);
-  } else {
-    Object held = Database.query('SELECT ' + wantedValue + ' FROM Organization LIMIT 1')[0].get(wantedValue);
-    if (held == null) {
-      unfilled.put(token, 'Organization.' + wantedValue + ' is empty');
-    } else {
-      value = String.valueOf(held);
-    }
-  }
-  if (value != null) {
-    filledValues.put(token, value.replace('\\', '\\\\').replace('"', '\\"'));
-  }
-}
-for (String token : filledValues.keySet()) {
-  bundleJson = bundleJson.replace(token, filledValues.get(token));
-}
-List<Object> entries = (List<Object>) ((Map<String, Object>) JSON.deserializeUntyped(bundleJson)).get('blueprints');
-
-Map<String, SObjectType> everything = Schema.getGlobalDescribe();
-String ns = everything.containsKey('unif__reform_blueprint__c') ? 'unif__' : '';
-SObjectType blueprintType = everything.get(ns + 'reform_blueprint__c');
-if (blueprintType == null) {
-  System.debug('REFORM STOPPED: this org has no Reform_Blueprint__c. Is Unify installed?');
-} else {
-  System.debug('REFORM ' + (dryRun ? 'DRY RUN' : 'STORING') + ' into ' + ns + 'Reform_Blueprint__c');
-  Map<String, SObjectField> blueprintFields = blueprintType.getDescribe().fields.getMap();
-  String apiField = ns + 'Api_Name__c';
-  String objectField = ns + 'Sobject_Name__c';
-  String table = ns + 'Reform_Blueprint__c';
-  Map<String, String> textFields = new Map<String, String>{
-    'name' => 'Api_Name__c', 'sobjectName' => 'Sobject_Name__c', 'label' => 'Label__c',
-    'pluralLabel' => 'Label_Plural__c', 'recordTypeDeveloperName' => 'Record_Type_Developer_Name__c',
-    'namingField' => 'Naming_Field__c', 'iconName' => 'Icon_Name__c'
-  };
-  Map<String, String> jsonFields = new Map<String, String>{ 'elements' => 'Elements__c', 'columns' => 'Columns__c', 'structure' => 'Structure__c' };
-
-  Set<String> names = new Set<String>();
-  for (Object each : entries) {
-    names.add(((String) ((Map<String, Object>) each).get('name')).toLowerCase());
-  }
-  Map<String, Id> existing = new Map<String, Id>();
-  for (SObject row : Database.query('SELECT Id, ' + apiField + ' FROM ' + table + ' WHERE ' + apiField + ' IN :names')) {
-    existing.put(((String) row.get(apiField)).toLowerCase(), row.Id);
-  }
-
-  Savepoint atStart = dryRun ? Database.setSavepoint() : null;
-  Integer saved = 0;
-  Integer refused = 0;
-  for (Object each : entries) {
-    Map<String, Object> entry = (Map<String, Object>) each;
-    String name = (String) entry.get('name');
-    Id existingId = existing.get(name.toLowerCase());
-    SObject record = existingId == null ? blueprintType.newSObject() : blueprintType.newSObject(existingId);
-    // A key present is written (null clears the field); a key left out keeps what is stored.
-    if (existingId == null || entry.get('label') != null) {
-      String title = entry.get('label') == null ? name : String.valueOf(entry.get('label'));
-      record.put('Name', title.left(80));
-    }
-    String missing = null;
-    String entryText = JSON.serialize(entry);
-    for (String token : unfilled.keySet()) {
-      if (entryText.contains(token)) {
-        missing = token + ': ' + unfilled.get(token);
-      }
-    }
-    for (String key : textFields.keySet()) {
-      if (entry.containsKey(key)) {
-        record.put(ns + textFields.get(key), entry.get(key) == null ? null : String.valueOf(entry.get(key)));
-      }
-    }
-    for (String key : jsonFields.keySet()) {
-      if (!entry.containsKey(key)) {
-        continue;
-      }
-      Object value = entry.get(key);
-      if (!blueprintFields.containsKey((ns + jsonFields.get(key)).toLowerCase())) {
-        if (value != null) {
-          missing = 'this Unify has no ' + jsonFields.get(key) + ' field: a navigator needs Unify 0.3.0-4 or later';
-        }
+  List<Object> edges = (List<Object>) entry.get('edges');
+  Integer problemsBefore = edgeProblems;
+  for (Object edgeValue : edges) {
+    Map<String, Object> edge = (Map<String, Object>) edgeValue;
+    String prefix = 'REFORM EDGE ' + entry.get('name') + ' edge ' + edge.get('index') + ' (' + edge.get('childAlias') + ' under ' + edge.get('parentAlias') + ', ' + edge.get('field') + '): ';
+    List<SObjectType> ends = new List<SObjectType>();
+    String problem = null;
+    for (String side : new List<String>{ 'child', 'parent' }) {
+      String ref = (String) edge.get(side);
+      String objectName = null;
+      String unresolved = null;
+      if (ref.startsWith('object:')) {
+        objectName = ref.substringAfter('object:');
       } else {
-        record.put(ns + jsonFields.get(key), value == null ? null : JSON.serialize(value));
-      }
-    }
-    if (missing != null) {
-      refused++;
-      System.debug('REFORM REFUSED ' + name + ': ' + missing);
-      continue;
-    }
-    Database.SaveResult result = existingId == null ? Database.insert(record, false) : Database.update(record, false);
-    if (result.isSuccess()) {
-      saved++;
-      System.debug('REFORM SAVED ' + name + (existingId == null ? ' (new)' : ' (updated)'));
-    } else {
-      refused++;
-      List<String> reasons = new List<String>();
-      for (Database.Error failure : result.getErrors()) {
-        reasons.add(failure.getMessage());
-      }
-      System.debug('REFORM REFUSED ' + name + ': ' + String.join(reasons, ' | '));
-    }
-  }
-
-  // Each edge against the schema: the field is on the child's object, is a lookup, and points at the
-  // parent's object. A node is an object ('object:Account') or a stored blueprint ('blueprint:x').
-  Set<String> wanted = new Set<String>();
-  for (Object each : entries) {
-    List<Object> edges = (List<Object>) ((Map<String, Object>) each).get('_edges');
-    for (Object edgeValue : edges == null ? new List<Object>() : edges) {
-      Map<String, Object> edge = (Map<String, Object>) edgeValue;
-      for (String side : new List<String>{ 'parent', 'child' }) {
-        String ref = (String) edge.get(side);
-        if (ref.startsWith('blueprint:')) {
-          wanted.add(ref.substringAfter('blueprint:').toLowerCase());
+        SObject base = stored.get(ref.substringAfter('blueprint:').toLowerCase());
+        if (base == null) {
+          unresolved = 'no blueprint ' + ref.substringAfter('blueprint:') + ' is stored';
+        } else if (String.isBlank((String) base.get(objectField))) {
+          unresolved = 'the blueprint ' + ref.substringAfter('blueprint:') + ' names no object';
+        } else {
+          objectName = (String) base.get(objectField);
         }
       }
-    }
-  }
-  Map<String, String> objectOf = new Map<String, String>();
-  if (!wanted.isEmpty()) {
-    for (SObject row : Database.query('SELECT ' + apiField + ', ' + objectField + ' FROM ' + table + ' WHERE ' + apiField + ' IN :wanted')) {
-      objectOf.put(((String) row.get(apiField)).toLowerCase(), (String) row.get(objectField));
-    }
-  }
-  Integer edgeProblems = 0;
-  for (Object each : entries) {
-    Map<String, Object> entry = (Map<String, Object>) each;
-    List<Object> edges = (List<Object>) entry.get('_edges');
-    if (edges == null) {
-      continue;
-    }
-    Integer problemsBefore = edgeProblems;
-    for (Object edgeValue : edges) {
-      Map<String, Object> edge = (Map<String, Object>) edgeValue;
-      String prefix = 'REFORM EDGE ' + entry.get('name') + ' edge ' + edge.get('index') + ' (' + edge.get('childAlias') + ' under ' + edge.get('parentAlias') + ', ' + edge.get('field') + '): ';
-      List<SObjectType> ends = new List<SObjectType>();
-      String problem = null;
-      for (String side : new List<String>{ 'child', 'parent' }) {
-        String ref = (String) edge.get(side);
-        String objectName = ref.startsWith('object:') ? ref.substringAfter('object:') : objectOf.get(ref.substringAfter('blueprint:').toLowerCase());
-        SObjectType found = null;
-        if (objectName != null) {
-          found = everything.get(objectName.toLowerCase());
-          if (found == null) {
-            found = everything.get((ns + objectName).toLowerCase());
-          }
+      SObjectType found = null;
+      if (objectName != null) {
+        found = everything.get(objectName.trim().toLowerCase());
+        if (found == null) {
+          found = everything.get((ns + objectName.trim()).toLowerCase());
         }
-        if (found == null && problem == null) {
-          problem = objectName == null ? 'no blueprint ' + ref.substringAfter('blueprint:') + ' is stored (or it was refused above)' : 'there is no object ' + objectName;
+        if (found == null) {
+          unresolved = 'there is no object ' + objectName;
         }
-        ends.add(found);
       }
       if (problem == null) {
-        Map<String, SObjectField> childFields = ends[0].getDescribe().fields.getMap();
-        String fieldName = ((String) edge.get('field')).toLowerCase();
-        SObjectField lookup = childFields.get(fieldName);
-        if (lookup == null) {
-          lookup = childFields.get(ns + fieldName);
-        }
-        if (lookup == null) {
-          problem = ends[0] + ' has no field ' + edge.get('field');
-        } else if (lookup.getDescribe().getType() != Schema.DisplayType.REFERENCE) {
-          problem = ends[0] + '.' + edge.get('field') + ' is not a lookup';
-        } else if (!lookup.getDescribe().getReferenceTo().contains(ends[1])) {
-          problem = ends[0] + '.' + edge.get('field') + ' points at ' + String.valueOf(lookup.getDescribe().getReferenceTo()) + ', not at ' + ends[1];
-        }
-        String opensPath = (String) edge.get('opensPath');
-        if (problem == null && opensPath != null && !opensPath.contains('.')) {
-          SObjectField opened = childFields.get(opensPath.toLowerCase());
-          if (opened == null || opened.getDescribe().getType() != Schema.DisplayType.REFERENCE) {
-            problem = 'opens path ' + opensPath + ' is not a lookup on ' + ends[0];
-          } else if (!opened.getDescribe().getReferenceTo()[0].getDescribe().fields.getMap().containsKey('name')) {
-            problem = 'opens path ' + opensPath + ' reaches ' + opened.getDescribe().getReferenceTo()[0] + ', which has no Name field: give opens the node only, and mark a column of the child open';
-          }
-        }
+        problem = unresolved;
       }
-      if (problem != null) {
-        edgeProblems++;
-        System.debug(prefix + problem);
+      ends.add(found);
+    }
+    if (problem == null) {
+      Map<String, SObjectField> childFields = ends[0].getDescribe().fields.getMap();
+      String fieldName = ((String) edge.get('field')).toLowerCase();
+      SObjectField lookup = childFields.get(fieldName);
+      if (lookup == null) {
+        lookup = childFields.get(ns + fieldName);
+      }
+      if (lookup == null) {
+        problem = ends[0] + ' has no field ' + edge.get('field');
+      } else if (lookup.getDescribe().getType() != Schema.DisplayType.REFERENCE) {
+        problem = ends[0] + '.' + edge.get('field') + ' is not a lookup';
+      } else if (!lookup.getDescribe().getReferenceTo().contains(ends[1])) {
+        problem = ends[0] + '.' + edge.get('field') + ' points at ' + String.valueOf(lookup.getDescribe().getReferenceTo()) + ', not at ' + ends[1];
+      }
+      String opensPath = (String) edge.get('opensPath');
+      if (problem == null && opensPath != null && !opensPath.contains('.')) {
+        SObjectField opened = childFields.get(opensPath.toLowerCase());
+        if (opened == null || opened.getDescribe().getType() != Schema.DisplayType.REFERENCE) {
+          problem = 'opens path ' + opensPath + ' is not a lookup on ' + ends[0];
+        } else if (!opened.getDescribe().getReferenceTo()[0].getDescribe().fields.getMap().containsKey('name')) {
+          problem = 'opens path ' + opensPath + ' reaches ' + opened.getDescribe().getReferenceTo()[0] + ', which has no Name field: give opens the node only, and mark a column of the child open';
+        }
       }
     }
-    if (edgeProblems == problemsBefore) {
-      System.debug('REFORM EDGES OK ' + entry.get('name') + ': ' + edges.size() + ' edges');
+    if (problem != null) {
+      edgeProblems++;
+      System.debug(prefix + problem);
     }
   }
+  if (edgeProblems == problemsBefore) {
+    System.debug('REFORM EDGES OK ' + entry.get('name') + ': ' + edges.size() + ' edges');
+  }
+}
 
-  // What the navigator sends where a structure adds to a stored blueprint (a node's own definition, an
-  // edge's filter or opens path, the start filter): laid over what the org now holds, as the server lays
-  // it, and saved as a throwaway blueprint so that Reform's trigger checks it. Rolled back either way.
-  // A filter goes in as the rule of a spacer: the same parser reads it, though it is not written as SOQL.
-  Set<String> baseNames = new Set<String>();
-  for (Object each : entries) {
-    List<Object> checks = (List<Object>) ((Map<String, Object>) each).get('_checks');
-    for (Object checkValue : checks == null ? new List<Object>() : checks) {
-      Object baseName = ((Map<String, Object>) ((Map<String, Object>) checkValue).get('definition')).get('name');
-      if (baseName != null) {
-        baseNames.add(String.valueOf(baseName).toLowerCase());
-      }
-    }
+// What the navigator sends where a structure adds to a stored blueprint (a node's own definition, an
+// edge's filter or opens path, the start filter, an action's showWhen): problemsOf lays it over the
+// stored blueprint as the server lays it (ReformDefinition.resolve), then compiles it (ReformPlan).
+Integer checkedCount = 0;
+Integer checkProblems = 0;
+Pattern numbered = Pattern.compile('^(Element|Column) (\\d+): ');
+for (Object each : entries) {
+  Map<String, Object> entry = (Map<String, Object>) each;
+  if (!(entry.get('checks') instanceof List<Object>)) {
+    continue;
   }
-  Map<String, SObject> bases = new Map<String, SObject>();
-  if (!baseNames.isEmpty()) {
-    String baseQuery = 'SELECT ' + apiField + ', ' + objectField + ', ' + ns + 'Record_Type_Developer_Name__c, ' + ns + 'Naming_Field__c, ' + ns + 'Elements__c FROM ' + table + ' WHERE ' + apiField + ' IN :baseNames';
-    for (SObject row : Database.query(baseQuery)) {
-      bases.put(((String) row.get(apiField)).toLowerCase(), row);
-    }
-  }
-  Savepoint beforeChecks = Database.setSavepoint();
-  Integer checkedCount = 0;
-  Integer checkProblems = 0;
-  Integer notChecked = 0;
-  String stamp = String.valueOf(Datetime.now().getTime());
-  List<String> adjusted = new List<String>{ 'label', 'required', 'hidden', 'createable', 'updateable', 'fixedValue', 'defaultValue' };
-  for (Object each : entries) {
-    Map<String, Object> entry = (Map<String, Object>) each;
-    List<Object> checks = (List<Object>) entry.get('_checks');
-    if (checks == null) {
+  for (Object checkValue : (List<Object>) entry.get('checks')) {
+    Map<String, Object> check = (Map<String, Object>) checkValue;
+    Map<String, Object> sent = (Map<String, Object>) check.get('definition');
+    String place = entry.get('name') + ' ' + check.get('where');
+    String baseName = sent.get('name') == null ? null : String.valueOf(sent.get('name')).trim();
+    SObject base = baseName == null ? null : stored.get(baseName.toLowerCase());
+    if (base == null && sent.get('sobjectName') == null) {
+      notChecked++;
+      System.debug('REFORM NOT CHECKED ' + place + ': no blueprint ' + baseName + ' is stored');
       continue;
     }
-    for (Object checkValue : checks) {
-      Map<String, Object> check = (Map<String, Object>) checkValue;
-      Map<String, Object> sent = (Map<String, Object>) check.get('definition');
-      String place = entry.get('name') + ' ' + check.get('where');
-      SObject base = sent.get('name') == null ? null : bases.get(String.valueOf(sent.get('name')).toLowerCase());
-      String objectName = sent.get('sobjectName') != null ? String.valueOf(sent.get('sobjectName')) : (base == null ? null : (String) base.get(objectField));
-      if (objectName == null) {
-        notChecked++;
-        System.debug('REFORM NOT CHECKED ' + place + ': no blueprint ' + sent.get('name') + ' is stored (or it was refused above)');
-        continue;
-      }
-      // The sent elements, then the stored ones (ReformDefinition.over); a parameter adjusts the first
-      // element of its field or is added (ReformPlan.applyParameters); each filter becomes a spacer's rule.
-      List<Object> elements = new List<Object>();
-      List<String> origins = new List<String>();
-      Integer own = 0;
-      for (Object element : sent.get('elements') instanceof List<Object> ? (List<Object>) sent.get('elements') : new List<Object>()) {
-        own++;
-        elements.add(element);
-        origins.add('the structure\'s element ' + own);
-      }
-      Object storedElements = base == null || base.get(ns + 'Elements__c') == null ? null : JSON.deserializeUntyped((String) base.get(ns + 'Elements__c'));
-      Integer kept = 0;
-      for (Object element : storedElements instanceof List<Object> ? (List<Object>) storedElements : new List<Object>()) {
-        kept++;
-        elements.add(element);
-        origins.add('stored element ' + kept + ' of ' + sent.get('name'));
-      }
-      for (Object parameterValue : sent.get('parameters') instanceof List<Object> ? (List<Object>) sent.get('parameters') : new List<Object>()) {
-        Map<String, Object> parameter = (Map<String, Object>) parameterValue;
-        Boolean matched = false;
-        for (Integer at = 0; at < elements.size() && !matched; at++) {
-          Map<String, Object> element = elements[at] instanceof Map<String, Object> ? (Map<String, Object>) elements[at] : null;
-          Map<String, Object> field = element != null && element.get('field') instanceof Map<String, Object> ? (Map<String, Object>) element.get('field') : null;
-          if (field != null && parameter.get('name') != null && String.valueOf(field.get('name')).equalsIgnoreCase(String.valueOf(parameter.get('name')))) {
-            Map<String, Object> changedField = new Map<String, Object>(field);
-            for (String key : adjusted) {
-              if (parameter.containsKey(key)) {
-                changedField.put(key, parameter.get(key));
-              }
-            }
-            Map<String, Object> changed = new Map<String, Object>(element);
-            changed.put('field', changedField);
-            elements[at] = changed;
-            matched = true;
-          }
-        }
-        if (!matched) {
-          elements.add(new Map<String, Object>{ 'field' => parameter });
-          origins.add('parameter ' + parameter.get('name'));
-        }
-      }
-      Integer filterCount = 0;
-      for (Object rule : sent.get('filters') instanceof List<Object> ? (List<Object>) sent.get('filters') : new List<Object>()) {
-        filterCount++;
-        elements.add(new Map<String, Object>{ 'visible' => rule });
-        origins.add('filter ' + filterCount + ' (read as a rule)');
-      }
-      List<Object> columns = sent.get('columns') instanceof List<Object> ? (List<Object>) sent.get('columns') : new List<Object>();
-      String elementsText = JSON.serialize(elements);
-      String columnsText = columns.isEmpty() ? null : JSON.serialize(columns);
-      if (elementsText.length() > 20000 || (columnsText != null && columnsText.length() > 2000)) {
-        notChecked++;
-        System.debug('REFORM NOT CHECKED ' + place + ': too long to save as a throwaway blueprint');
-        continue;
-      }
-      checkedCount++;
-      SObject probe = blueprintType.newSObject();
-      probe.put('Name', ('check ' + place).left(80));
-      probe.put(apiField, 'reform_check_' + stamp + '_' + checkedCount);
-      probe.put(objectField, objectName);
-      for (String key : new List<String>{ 'recordTypeDeveloperName', 'namingField' }) {
-        String fieldName = key == 'namingField' ? 'Naming_Field__c' : 'Record_Type_Developer_Name__c';
-        Object value = sent.get(key) != null ? sent.get(key) : (base == null ? null : base.get(ns + fieldName));
-        probe.put(ns + fieldName, value == null ? null : String.valueOf(value));
-      }
-      probe.put(ns + 'Elements__c', elementsText);
-      probe.put(ns + 'Columns__c', columnsText);
-      Database.SaveResult probeResult = Database.insert(probe, false);
-      if (probeResult.isSuccess()) {
-        System.debug('REFORM SENT ' + place + ': OK');
-        continue;
-      }
-      checkProblems++;
-      List<String> reasons = new List<String>();
-      for (Database.Error failure : probeResult.getErrors()) {
-        reasons.add(failure.getMessage());
-      }
-      String message = String.join(reasons, ' | ');
-      // "Element 9:" means the 9th element of the definition as sent and laid over: say which one it is.
-      List<Object> columnOrigins = check.get('columnOrigins') instanceof List<Object> ? (List<Object>) check.get('columnOrigins') : new List<Object>();
-      Matcher numbered = Pattern.compile('(Element|Column) (\\d+): ').matcher(message);
-      String said = '';
-      Integer last = 0;
-      while (numbered.find()) {
-        Integer at = Integer.valueOf(numbered.group(2)) - 1;
-        String origin = null;
-        if (numbered.group(1) == 'Element') {
-          origin = at < origins.size() ? origins[at] : null;
-        } else {
-          origin = at < columnOrigins.size() ? String.valueOf(columnOrigins[at]) : 'the structure\'s column ' + (at + 1);
-        }
-        said += message.substring(last, numbered.start()) + (origin == null ? numbered.group(0).trim().removeEnd(':') : origin) + ': ';
-        last = numbered.end();
-      }
-      said += message.substring(last);
-      System.debug('REFORM SENT ' + place + ': ' + said);
+    checkedCount++;
+    List<String> found = null;
+    try {
+      found = __BLUEPRINTS__.problemsOf(sent);
+    } catch (Exception failed) {
+      found = new List<String>{ 'ReformBlueprints.problemsOf threw ' + failed.getTypeName() + ': ' + failed.getMessage() };
     }
+    if (found.isEmpty()) {
+      System.debug('REFORM SENT ' + place + ': OK');
+      continue;
+    }
+    checkProblems++;
+    // The numbers count what was laid together: the sent elements, then the stored ones, then any a
+    // parameter added; the sent columns, then the stored ones. Say where each numbered one came from.
+    Integer sentElements = sent.get('elements') instanceof List<Object> ? ((List<Object>) sent.get('elements')).size() : 0;
+    Integer sentColumns = sent.get('columns') instanceof List<Object> ? ((List<Object>) sent.get('columns')).size() : 0;
+    Integer storedElements = 0;
+    Integer storedColumns = 0;
+    if (base != null) {
+      try {
+        Object held = base.get(elementsField) == null ? null : JSON.deserializeUntyped((String) base.get(elementsField));
+        storedElements = held instanceof List<Object> ? ((List<Object>) held).size() : 0;
+      } catch (Exception unreadable) {
+        storedElements = 0;
+      }
+      try {
+        Object held = base.get(columnsField) == null ? null : JSON.deserializeUntyped((String) base.get(columnsField));
+        storedColumns = held instanceof List<Object> ? ((List<Object>) held).size() : 0;
+      } catch (Exception unreadable) {
+        storedColumns = 0;
+      }
+    }
+    List<Object> columnOrigins = check.get('columnOrigins') instanceof List<Object> ? (List<Object>) check.get('columnOrigins') : new List<Object>();
+    List<String> said = new List<String>();
+    for (String problem : found) {
+      Matcher at = numbered.matcher(problem);
+      String origin = null;
+      if (at.find()) {
+        Integer position = Integer.valueOf(at.group(2));
+        if (at.group(1) == 'Element') {
+          if (position <= sentElements) {
+            origin = 'the structure\'s element ' + position;
+          } else if (position <= sentElements + storedElements) {
+            origin = 'stored element ' + (position - sentElements) + ' of ' + baseName;
+          } else {
+            origin = 'an element a parameter added';
+          }
+        } else if (position <= sentColumns) {
+          origin = position <= columnOrigins.size() ? String.valueOf(columnOrigins[position - 1]) : 'the structure\'s column ' + position;
+        } else if (position <= sentColumns + storedColumns) {
+          origin = 'stored column ' + (position - sentColumns) + ' of ' + baseName;
+        }
+      }
+      said.add(origin == null ? problem : origin + ': ' + problem.substring(at.end()));
+    }
+    System.debug('REFORM SENT ' + place + ': ' + String.join(said, ' | '));
   }
-  Database.rollback(beforeChecks);
-
-  if (dryRun) {
-    Database.rollback(atStart);
-  }
-  System.debug('REFORM DONE ' + (dryRun ? '(dry run, rolled back)' : '(stored)') + ': ' + saved + ' saved, ' + refused + ' refused, ' + edgeProblems + ' edge problems, '
-    + checkedCount + ' navigator definitions checked, ' + checkProblems + ' with problems, ' + notChecked + ' not checked');
 }
+
+System.debug('REFORM DONE: ' + saved + ' saved, ' + missing + ' missing, ' + refused + ' refused, ' + edgeProblems + ' edge problems, '
+  + checkedCount + ' navigator definitions checked, ' + checkProblems + ' with problems, ' + notChecked + ' not checked, '
+  + othersRefused + ' other stored blueprints refused');
 """
+
+# Anonymous Apex takes at most this many characters.
+APEX_LIMIT = 32000
 
 
 def apex_text(text):
@@ -993,13 +1076,24 @@ def apex_text(text):
     return '\n  + '.join("'" + p.replace('\\', '\\\\').replace("'", "\\'") + "'" for p in pieces)
 
 
-def apex(order, dry_run):
-    bundle = {'blueprints': order}
-    text = json.dumps(bundle, separators=(',', ':'), ensure_ascii=True)
-    return APEX.replace('__DRY__', 'true' if dry_run else 'false').replace('__BUNDLE__', apex_text(text))
+def verify_apex(entries, namespace):
+    """The Apex that checks the bundle's blueprints once deployed. It carries only what it reads."""
+    slim = []
+    for entry in entries:
+        item = {'name': entry['name']}
+        if '_edges' in entry:
+            item['edges'] = entry['_edges']
+            item['checks'] = entry['_checks']
+        slim.append(item)
+    text = json.dumps({'blueprints': slim}, separators=(',', ':'), ensure_ascii=True)
+    owner = 'unif.ReformBlueprints' if namespace == 'unif' else 'ReformBlueprints'
+    return (APEX.replace('__PREFIX__', prefix_of(namespace))
+                .replace('__BLUEPRINTS__', owner)
+                .replace('__BUNDLE__', apex_text(text)))
 
 
-FAILING = ('REFORM REFUSED', 'REFORM EDGE ', 'REFORM NOT CHECKED', 'REFORM STOPPED')
+FAILING = ('REFORM REFUSED', 'REFORM MISSING', 'REFORM EDGE ', 'REFORM NOT CHECKED', 'REFORM STOPPED')
+COUNTED = r'(\d+) (missing|refused|edge problems|with problems|not checked|other stored blueprints refused)'
 
 
 def read_result(path):
@@ -1007,19 +1101,21 @@ def read_result(path):
     The REFORM lines of `sf apex run --json` output, and whether all is well. Copes with the CLI's
     warning lines before the JSON, and with the UTF-16 that PowerShell's > writes.
     """
-    with open(path, 'rb') as handle:
-        raw = handle.read()
-    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
-        text = raw.decode('utf-16')
-    else:
-        text = raw.decode('utf-8-sig', errors='replace')
+    text = read_text(path)
     if '{' not in text:
         return [f'No JSON in {path}: {text.strip()[:300]}'], False
     data = json.loads(text[text.index('{'):])
     result = data.get('result') or {}
     if not result.get('compiled', False) and 'compiled' in result:
-        return [f'Did not compile, line {result.get("line")}: {result.get("compileProblem")}'], False
-    lines = [m.group(1) for m in re.finditer(r'USER_DEBUG\|\[\d+\]\|DEBUG\|(REFORM[^\n]*)', result.get('logs') or '')]
+        problem = str(result.get('compileProblem'))
+        lines = [f'Did not compile, line {result.get("line")}: {problem}']
+        if re.search(r'ReformBlueprints|unif|Blueprint__mdt', problem, re.I):
+            lines.append('The Apex calls ReformBlueprints.problems() and problemsOf(), which Unify has from 0.5.0: is that '
+                         'installed? Where Unify is installed, write the Apex with --namespace unif; where it is source with '
+                         'no namespace (Unify\'s own scratch org), with --namespace none.')
+        return lines, False
+    # The debug log writes a | inside a message as &#124;.
+    lines = [html.unescape(m.group(1)) for m in re.finditer(r'USER_DEBUG\|\[\d+\]\|DEBUG\|(REFORM[^\n]*)', result.get('logs') or '')]
     if not result:
         lines.append(f'sf reported: {data.get("message") or data.get("name") or data}')
     if result.get('exceptionMessage'):
@@ -1029,26 +1125,41 @@ def read_result(path):
         lines.append('No REFORM DONE line: the run did not finish, or its log was cut off (sf prints the log at its '
                      'default level; do not lower it)')
         return lines, False
-    counts = dict((what, int(n)) for n, what in re.findall(r'(\d+) (refused|edge problems|with problems|not checked)', done[-1]))
+    counts = dict((what, int(n)) for n, what in re.findall(COUNTED, done[-1]))
     healthy = bool(result.get('success')) and not any(counts.values()) and not any(
         line.startswith(FAILING) or (line.startswith('REFORM SENT') and not line.endswith(': OK')) for line in lines)
     return lines, healthy
 
 
+def quoted(path):
+    return f'"{path}"'
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == 'apex':
+        print('The apex command is gone: blueprints are custom metadata now. Write their files with files, deploy them, '
+              'then check them with verify (see SKILL.md).', file=sys.stderr)
+        return 2
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    parser.add_argument('command', choices=['check', 'apex', 'read'])
+    parser.add_argument('command', choices=['check', 'files', 'verify', 'read'])
     parser.add_argument('bundle', help='the bundle (or records file); for read, the saved output of sf apex run --json')
     parser.add_argument('--stored', default='', help='blueprints the org already has, comma-separated')
     parser.add_argument('--stored-file', help='an export of the blueprint records the org already has (or a bundle of them)')
-    parser.add_argument('--dry-run', action='store_true', help='roll everything back at the end')
-    parser.add_argument('--out', help='write the Apex to this file (UTF-8) instead of printing it')
+    parser.add_argument('--namespace', choices=['unif', 'none'], default='unif',
+                        help='unif where Unify is installed (the default); none where it is source with no namespace')
+    parser.add_argument('--out', help='files: the folder of the org\'s project the files go in (force-app/main/default); '
+                                      'verify: the file to write the Apex to (UTF-8)')
     args = parser.parse_args(argv)
     if args.command == 'read':
         lines, healthy = read_result(args.bundle)
         print('\n'.join(lines))
-        print('All saved and checked.' if healthy else 'Something was refused, failed a check, or was not checked: see above.')
+        print('All stored and checked.' if healthy else
+              'Something is missing, was refused, failed a check, or was not checked: see above.')
         return 0 if healthy else 1
+    if args.command == 'files' and not args.out:
+        print('files needs --out: the folder of the org\'s project the files go in, such as force-app/main/default', file=sys.stderr)
+        return 1
     report = Report()
     bundle = load(args.bundle, report, 'bundle')
     stored = [s.strip() for s in args.stored.split(',') if s.strip()]
@@ -1057,19 +1168,30 @@ def main(argv=None):
         held = load(args.stored_file, Report(), 'stored') or {}
         stored_entries = [e for e in held.get('blueprints', []) if isinstance(e, dict)]
         stored += [e['name'] for e in stored_entries if isinstance(e.get('name'), str)]
-    report, order = check_bundle(bundle, stored, stored_entries, report) if bundle is not None else (report, [])
+    report, entries = check_bundle(bundle, stored, stored_entries, report) if bundle is not None else (report, [])
     if args.command == 'check':
         for line in report.errors + report.warnings:
             print(line)
-        print(f'{len(report.errors)} errors, {len(report.warnings)} warnings; save order: '
-              + ', '.join(e['name'] for e in order))
+        print(f'{len(report.errors)} errors, {len(report.warnings)} warnings; {len(entries)} blueprints: '
+              + ', '.join(e['name'] for e in entries))
         return 1 if report.errors else 0
     if report.errors:
         for line in report.errors:
             print(line, file=sys.stderr)
         print('Fix the errors first (check prints them with the warnings).', file=sys.stderr)
         return 1
-    text = apex(order, args.dry_run)
+    if args.command == 'files':
+        paths = write_files(entries, args.out, args.namespace)
+        for path in paths:
+            print(f'Wrote {path}')
+        print('Deploy them (this contacts the org: ask first):')
+        print('sf project deploy start ' + ' '.join(f'--source-dir {quoted(p)}' for p in paths) + ' --json')
+        return 0
+    text = verify_apex(entries, args.namespace)
+    if len(text) > APEX_LIMIT:
+        print(f'The Apex is {len(text)} characters, and anonymous Apex takes at most {APEX_LIMIT}: '
+              'verify the bundle in parts, such as one structure at a time.', file=sys.stderr)
+        return 1
     if args.out:
         with open(args.out, 'w', encoding='utf-8', newline='\n') as handle:
             handle.write(text)

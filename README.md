@@ -95,6 +95,8 @@ private class BlueprintsTest {
 }
 ```
 
+A deployment of blueprint files alone runs no tests: deploy them with `--test-level RunSpecifiedTests --tests BlueprintsTest` and a blueprint that does not resolve is refused with the test's reasons, and nothing is stored.
+
 `ReformBlueprints.problems()` checks every stored blueprint (its object, fields, rules, merge fields and columns, and the blueprints a structure names) and returns what is wrong with each, by name; a blueprint of another package is named `ns__Name`. A test in the package itself would not do: an org's deployments do not run an installed package's tests. A blueprint edited by hand in Setup is not checked until the org's tests next run; until then a part that cannot be drawn shows its reason on the form. `ReformBlueprints.problemsOf(definition)` checks a definition as a component sends it, laid over the stored blueprint it names.
 
 Metadata cannot hold an org's record Ids, so a lookup's `defaultValue` or `fixedValue` may name the record instead: `{ "field": { "name": "ProfileId", "hidden": true, "defaultValue": "Standard User" } }`. Reform finds the one record with that name in the object the lookup points at (the one `lookupTo` chose, or the first), at a query for each value written so, read as the user: a record they may not see is not found. A name that finds none or several is a problem with the element. An Id still works. Name only setup records this way, such as a profile, a user, a queue or a record type: an Apex test sees no other data, so the org's guard test fails on a blueprint that names an account or any other ordinary record.
