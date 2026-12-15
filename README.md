@@ -101,6 +101,8 @@ Metadata cannot hold an org's record Ids, so a lookup's `defaultValue` or `fixed
 
 Reform reads a blueprint with a query, which counts against the transaction's queries: `getAll()` would cut its long text off at 255 characters.
 
+An org on 0.4.0 or earlier holds its blueprints as rows of `unif__Reform_Blueprint__c`, and upgrading does not move them: 0.5.0 no longer reads them. Before upgrading, export the rows (`sf data query` over the object's fields) and write each as a `unif__Blueprint` file under the row's name, then deploy the files once the upgrade is in. A lookup value that holds one of the org's Ids is best changed to the record's name on the way, so the file deploys to a sandbox too. The old object is expected to stay behind, unused, until an administrator deletes it.
+
 For coding agents, [skills/reform-blueprints](skills/reform-blueprints/SKILL.md) is a skill for designing blueprints and structures, with what goes wrong without an error. Its script checks a bundle offline, writes the blueprints as metadata files to deploy, and writes the Apex that checks them once deployed: Reform's own checks, each edge against the org's schema, and what the navigator will send. In Claude Code, the repository is a plugin marketplace: `/plugin marketplace add codality-tech/unify`, then `/plugin install unify@unify`.
 
 ### A lookup that makes its record
