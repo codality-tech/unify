@@ -545,7 +545,10 @@ public with sharing class ReformPlan {
 
   // A stored blueprint is metadata, which cannot hold an org's Ids, so a lookup's value may name the
   // record instead ("Standard User" for ProfileId): the one record of the lookup's object (the one
-  // lookupTo chose, or the first it points at) with that name. One query for each value written so.
+  // lookupTo chose, or the first it points at) with that name. One query for each value written so,
+  // read as the user, as the engine reads a lookup's name: a record they may not see is not found.
+  // An org's own test sees no data, so only a setup record's name (a profile, a user, a queue, a
+  // record type) passes the guard test that calls ReformBlueprints.problems().
   private Object named(String written, Part part, String what) {
     List<SObjectType> pointsAt = part.describe.getReferenceTo();
     SObjectType target = part.lookupTo ?? (pointsAt.isEmpty() ? null : pointsAt[0]);
@@ -555,10 +558,13 @@ public with sharing class ReformPlan {
       part.problems.add(what + ' "' + written + '" is not an Id, and ' + part.describe.getName() + ' points at nothing with a name to find it by');
       return null;
     }
-    inj.IQuery finding = targetModel.query();
-    finding.addCondition(Unify.s.eq(nameField, written));
-    finding.setLimit(2);
-    List<SObject> found = finding.run();
+    List<SObject> found = new List<SObject>();
+    if (target.getDescribe().isAccessible() && nameField.getDescribe().isAccessible()) {
+      inj.IQuery finding = targetModel.query();
+      finding.addCondition(Unify.s.eq(nameField, written));
+      finding.setLimit(2);
+      found = finding.withSharing(true).run();
+    }
     if (found.size() != 1) {
       part.problems.add(what + ' "' + written + '" names ' + (found.isEmpty() ? 'no ' : 'more than one ') + targetModel.name());
       return null;

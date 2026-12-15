@@ -297,4 +297,32 @@ private class ReformPlanTest {
     plan = planFor('{"sobjectName":"Contact","elements":[{"field":{"name":"AccountId","fixedValue":"Twice"}}]}');
     Assert.areEqual(new List<String>{ 'Element 1: fixedValue "Twice" names more than one Account' }, plan.allProblems());
   }
+
+  @IsTest
+  static void aNamedRecordIsLookedForAsTheUser() {
+    insert new Account(Name = 'Acme');
+    User outsider = new User(
+      ProfileId = [SELECT Id FROM Profile WHERE Name = 'Minimum Access - Salesforce'].Id,
+      LastName = 'Outsider',
+      Alias = 'outsd',
+      Email = 'outsider@reform.example.com',
+      Username = 'outsider.' + UserInfo.getOrganizationId() + '.' + System.now().getTime() + '@reform.example.com',
+      TimeZoneSidKey = 'GMT',
+      LocaleSidKey = 'en_US',
+      EmailEncodingKey = 'UTF-8',
+      LanguageLocaleKey = 'en_US'
+    );
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      insert outsider;
+    }
+    ReformPlan plan;
+    System.runAs(outsider) {
+      plan = planFor('{"sobjectName":"Contact","elements":[{"field":{"name":"AccountId","defaultValue":"Acme"}}]}');
+    }
+    Assert.isNull(plan.parts[0].defaultValue, 'a user who may not read accounts learns nothing of one');
+    Assert.isTrue(
+      plan.allProblems().contains('Element 1: defaultValue "Acme" names no Account'),
+      String.join(plan.allProblems(), ' | ')
+    );
+  }
 }
