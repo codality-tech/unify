@@ -299,6 +299,29 @@ private class ReformPlanTest {
   }
 
   @IsTest
+  static void aUserWithoutSetupAccessFindsAProfileByName() {
+    User plain = new User(
+      ProfileId = [SELECT Id FROM Profile WHERE Name = 'Standard User'].Id,
+      LastName = 'Plain',
+      Alias = 'plain',
+      Email = 'plain@reform.example.com',
+      Username = 'plain.' + UserInfo.getOrganizationId() + '.' + System.now().getTime() + '@reform.example.com',
+      TimeZoneSidKey = 'GMT',
+      LocaleSidKey = 'en_US',
+      EmailEncodingKey = 'UTF-8',
+      LanguageLocaleKey = 'en_US'
+    );
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      insert plain;
+    }
+    ReformPlan plan;
+    System.runAs(plain) {
+      plan = planFor('{"sobjectName":"User","elements":[{"field":{"name":"ProfileId","defaultValue":"Standard User"}}]}');
+    }
+    Assert.areEqual(plain.ProfileId, plan.parts[0].defaultValue, String.join(plan.allProblems(), ' | '));
+  }
+
+  @IsTest
   static void aNamedRecordIsLookedForAsTheUser() {
     insert new Account(Name = 'Acme');
     User outsider = new User(

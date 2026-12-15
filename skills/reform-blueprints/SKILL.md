@@ -426,7 +426,7 @@ and `verify` the ones marked *(verify)*.
    test sees no ordinary data: `defaultValue "Acme" names no Account`, on every deployment. Name only
    setup records (Profile, User, Group or queue, RecordType, UserRole) in a stored blueprint. A
    value that must name an ordinary record belongs in a node's `parameters`, which the guard test
-   does not read.
+   does not read (reasoned from the code, not yet tried: say so if you suggest it).
 9. **`{~alias.Id}` is filled in quoted** *(check, verify)*. Quoting it again breaks the rule.
 10. **`opens` with a `path` names the target's `Name` field** *(verify)*. `Case`, `Task` and share
     rows have none, so for them give `opens` the node only, and mark the child blueprint's own column
