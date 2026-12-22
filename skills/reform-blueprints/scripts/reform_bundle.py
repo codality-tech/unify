@@ -367,10 +367,18 @@ def check_structure(report, where, structure, stored_fields):
                 report.error(here, f'opens {opens.get("node")}, which is not a node')
         if edge.get('only') not in (None, 'up', 'down'):
             report.error(here, 'only must be "up" or "down"')
-        offered = edge.get('application')
+        offered, filled = offer_of(edge.get('application'))
         if offered is not None:
             if offered not in applications:
                 report.error(here, f'offers the application {offered}, which is not one that can be used')
+            elif not broken and filled is not None:
+                if not isinstance(opens, dict) or applications[offered] != opens.get('node'):
+                    report.error(here, f'offers the application {offered} with fill, which starts at '
+                                       f'{applications[offered]}, not at the node the edge opens')
+                elif not isinstance(filled, dict) or not filled or not all(
+                        isinstance(source, str) and source.strip() for source in filled.values()):
+                    report.error(here, f'offers the application {offered}: fill must be an object, each key a field of '
+                                       f'{applications[offered]} and each value a field of {edge.get("parent")}')
             elif not broken and applications[offered] != edge.get('child'):
                 report.error(here, f'offers the application {offered}, which starts at {applications[offered]}, '
                                    f'not at the edge\'s child {edge.get("child")}')
@@ -514,6 +522,13 @@ def check_applications(report, where, written, nodes):
         if clean:
             usable[name] = declared['start']
     return usable
+
+
+def offer_of(written):
+    """An edge's application as (name, fill): named alone, or an object with both (structure.js offered)."""
+    if isinstance(written, dict):
+        return written.get('name') or 'with no name', written.get('fill')
+    return written, None
 
 
 def step_reference(written, steps):

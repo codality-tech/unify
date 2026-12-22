@@ -403,6 +403,10 @@ A role whose `ContactId` has a `create` makes its person on the same screen.
 
 - `start` is a node, and the edge that offers the interview must have it as its child. The start
   record is filed under the place as the list's New would file it.
+- On an edge with `opens`, the interview can start at the record the rows open (from 0.6.0-2):
+  `"application": { "name": "onboard", "fill": { "Territory_Code__c": "Code__c" } }` gives the start's
+  `Territory_Code__c` the place's `Code__c`. It is offered to whoever may make the start record, whether
+  or not they may make the row; the org's own automation has to make the row from what was filled.
 - Each step names a node; its blueprint draws the step's forms. `under` is an earlier step, or an
   earlier step and one of its lookups (`role.ContactId`: the record that lookup holds). `field` is
   the lookup on the step's records that takes that record's Id, and is kept off the form.

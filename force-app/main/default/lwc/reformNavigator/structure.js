@@ -36,8 +36,11 @@
  *
  * `applications` declares interviews: several records entered on one screen and saved together
  * (ReformApplication on the server says what each key means). An edge's `application` offers one
- * beside its list's New; the interview starts at the edge's child, filed under the place as New
- * files a record. They run only from a stored structure, which the server reads them from.
+ * beside its list's New. Named alone, the interview starts at the edge's child, filed under the
+ * place as New files a record. On an edge that `opens` another node it can start there instead, at
+ * the record a link row links to: { "name": "onboard", "fill": { "Territory_Code__c": "Code__c" } }, where
+ * `fill` gives fields of the start the values of the place's own fields, since no lookup of the
+ * start points at the place. They run only from a stored structure, which the server reads them from.
  *
  * A node can carry `actions`: buttons on its record that run an invocable action, Apex or a flow,
  * for that record ({ "label", "type": "apex" | "flow", "name", "namespace", "recordInput",
@@ -232,7 +235,7 @@ function checked(flat, problems) {
                 return;
             }
             const opens = typeof edge.opens === 'string' ? { node: edge.opens } : edge.opens;
-            edges.push({ ...edge, opens: opens || undefined, application: offered(edge, index, applications, problems), index: edges.length });
+            edges.push({ ...edge, opens: opens || undefined, ...offered(edge, index, applications, problems), index: edges.length });
         });
     }
 
@@ -318,21 +321,38 @@ function referenceTo(written, steps) {
     return steps.some((each) => each.name === step) ? { written: written.trim(), step, lookup: lookup || undefined } : undefined;
 }
 
-// The interview an edge offers beside its list's New, when it is one that starts at the edge's child.
+// The interview an edge offers beside its list's New: one that starts at the edge's child, or, with
+// `fill`, at the node the edge opens.
 function offered(edge, index, applications, problems) {
+    const none = { application: undefined, applicationFill: undefined };
     if (!edge.application) {
-        return undefined;
+        return none;
     }
-    const application = applications[edge.application];
+    const { name, fill: filled } = typeof edge.application === 'object' ? edge.application : { name: edge.application };
+    const place = `Edge ${index + 1} offers the application ${name}`;
+    const application = applications[name];
     if (!application) {
-        problems.push(`Edge ${index + 1} offers the application ${edge.application}, which is not one that can be used`);
-        return undefined;
+        problems.push(`${place}, which is not one that can be used`);
+        return none;
     }
-    if (application.start !== edge.child) {
-        problems.push(`Edge ${index + 1} offers the application ${edge.application}, which starts at ${application.start}, not at the edge's child ${edge.child}`);
-        return undefined;
+    if (filled === undefined || filled === null) {
+        if (application.start !== edge.child) {
+            problems.push(`${place}, which starts at ${application.start}, not at the edge's child ${edge.child}`);
+            return none;
+        }
+        return { application: name, applicationFill: undefined };
     }
-    return edge.application;
+    const opens = typeof edge.opens === 'string' ? edge.opens : edge.opens && edge.opens.node;
+    if (application.start !== opens) {
+        problems.push(`${place} with fill, which starts at ${application.start}, not at the node the edge opens`);
+        return none;
+    }
+    const fields = typeof filled === 'object' && !Array.isArray(filled) ? Object.keys(filled) : [];
+    if (!fields.length || fields.some((field) => typeof filled[field] !== 'string' || !filled[field].trim())) {
+        problems.push(`${place}: fill must be an object, each key a field of ${application.start} and each value a field of ${edge.parent}`);
+        return none;
+    }
+    return { application: name, applicationFill: { ...filled } };
 }
 
 const ACTION_TYPES = ['apex', 'flow'];

@@ -234,6 +234,23 @@ class CheckTest(unittest.TestCase):
         one(errors, 'offers the application nothing')
         one(warnings, 'step 4: has no field and chooses nothing')
 
+    def test_an_edge_can_offer_an_interview_that_starts_at_what_it_opens(self):
+        def found(application, **more):
+            errors, _, _ = checked({'blueprints': [{'name': 'x', 'sobjectName': 'Account', 'structure': {
+                'nodes': {'team': 'teams', 'served': 'served_rows', 'household': 'households'},
+                'applications': {'onboard': {'start': 'household', 'steps': []}},
+                'edges': [{'parent': 'team', 'child': 'served', 'field': 'Team__c', 'application': application, **more}]}}]})
+            return [e for e in errors if 'application' in e]
+
+        fill = {'Territory_Code__c': 'Code__c'}
+        self.assertEqual([], found({'name': 'onboard', 'fill': fill}, opens='household'))
+        self.assertEqual([], found({'name': 'onboard', 'fill': fill}, opens={'node': 'household', 'path': 'AccountId'}))
+        one(found({'name': 'onboard', 'fill': fill}), 'not at the node the edge opens')
+        one(found({'name': 'onboard', 'fill': {}}, opens='household'), 'fill must be an object')
+        one(found({'name': 'onboard', 'fill': {'Territory_Code__c': 1}}, opens='household'), 'fill must be an object')
+        one(found({'name': 'onboard'}, opens='household'), "not at the edge's child served")
+        one(found({'fill': fill}, opens='household'), 'with no name')
+
     def test_applications_must_be_an_object(self):
         errors, _, _ = checked({'blueprints': [{'name': 'x', 'sobjectName': 'Account', 'structure': {
             'nodes': {'a': 'accounts'}, 'edges': [], 'applications': []}}]})

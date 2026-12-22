@@ -449,6 +449,47 @@ private class ReformApplicationTest {
     }
   }
 
+  // The structure with one more edge: a company's tickets, whose rows open the ticket's person, offering this.
+  private static List<String> toldOf(Object opens, Object application) {
+    Map<String, Object> written = structure();
+    ((Map<String, Object>) written.get('applications')).put('meet', new Map<String, Object>{ 'start' => 'person' });
+    ((List<Object>) written.get('edges'))
+      .add(new Map<String, Object>{ 'parent' => 'company', 'child' => 'ticket', 'field' => 'AccountId', 'opens' => opens, 'application' => application });
+    return ReformApplication.problemsIn(written);
+  }
+
+  private static Map<String, Object> meeting(Object fill) {
+    return new Map<String, Object>{ 'name' => 'meet', 'fill' => fill };
+  }
+
+  @IsTest
+  static void anEdgeCanOfferAnInterviewThatStartsAtWhatItsRowsOpen() {
+    storeBlueprints(null);
+    Map<String, Object> fill = new Map<String, Object>{ 'Department' => 'Name' };
+
+    Assert.areEqual(new List<String>(), toldOf('person', meeting(fill)));
+    Assert.areEqual(new List<String>(), toldOf(new Map<String, Object>{ 'node' => 'person', 'path' => 'ContactId' }, meeting(fill)));
+  }
+
+  @IsTest
+  static void mistakesInWhatAnOfferFillsAreTold() {
+    storeBlueprints(null);
+    Map<String, Object> fill = new Map<String, Object>{ 'Department' => 'Name' };
+    String about = 'Edge 3 offers the application meet';
+
+    Assert.areEqual(new List<String>{ about + ' with fill, which starts at person, not at the node the edge opens' }, toldOf('company', meeting(fill)));
+    Assert.areEqual(
+      new List<String>{ about + ': fill must be an object, each key a field of person and each value a field of company' },
+      toldOf('person', meeting('Name'))
+    );
+    Assert.areEqual(
+      new List<String>{ about + ', fill: Contact has no field Nothing', about + ', fill: Account has no field Nowhere' },
+      toldOf('person', meeting(new Map<String, Object>{ 'Nothing' => 'Nowhere' }))
+    );
+    Assert.areEqual(new List<String>{ about + ', which starts at person, not at the edge\'s child ticket' }, toldOf('person', meeting(null)));
+    Assert.areEqual(1, toldOf('person', new Map<String, Object>{ 'fill' => fill }).size(), 'an offer that names no interview');
+  }
+
   @IsTest
   static void theStructuresCheckTellsTheInterviewsMistakes() {
     storeBlueprints(null);

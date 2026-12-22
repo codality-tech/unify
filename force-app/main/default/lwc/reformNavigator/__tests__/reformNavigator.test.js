@@ -861,6 +861,52 @@ describe('c-reform-navigator offering an interview', () => {
         expect(panelTitled(element, 'Households it services')).toBeTruthy();
     });
 
+    // The same list offers one that starts at the household its rows open, given the unit's name.
+    const OPENING = {
+        ...STRUCTURE,
+        edges: STRUCTURE.edges.map((edge) => (edge.child === 'served' ? { ...edge, application: { name: 'onboard', fill: { Territory_Code__c: 'Name' } } } : edge)),
+        applications: { onboard: { label: 'Onboard a household', start: 'household', steps: [] } }
+    };
+    const makingHouseholds = (canCreate) => (request) => {
+        const answer = (view) => ({ ...view, canCreate: request.blueprint.name === 'households' ? canCreate : false });
+        return Promise.resolve(table(request)).then(answer);
+    };
+
+    it('offers one that starts at what the rows open to whoever may make that, row or no row', async () => {
+        listPage.mockImplementation(makingHouseholds(true));
+        const element = await atAlphaPlanning(OPENING);
+        const served = panelTitled(element, 'Households it services');
+        expect(served.offers).toEqual([{ name: 'onboard', label: 'Onboard a household', allowed: true }]);
+
+        served.dispatchEvent(new CustomEvent('offer', { detail: { name: 'onboard' } }));
+        await flush();
+        expect(interview(element).parameters).toEqual([{ name: 'Territory_Code__c', fixedValue: 'Alpha Planning' }]);
+
+        interview(element).dispatchEvent(new CustomEvent('saved', { detail: { startId: 'H1' } }));
+        await flush();
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning', 'Household: Rivera Household']);
+    });
+
+    it('does not allow it to whoever may not make the start', async () => {
+        listPage.mockImplementation(makingHouseholds(false));
+        const element = await atAlphaPlanning(OPENING);
+        expect(panelTitled(element, 'Households it services').offers[0].allowed).toBe(false);
+    });
+
+    it('does not open it at a place with nothing to give the start, and says so', async () => {
+        const structure = JSON.parse(JSON.stringify(OPENING));
+        structure.edges.find((edge) => edge.application).application.fill = { Territory_Code__c: 'Code__c' };
+        listPage.mockImplementation(makingHouseholds(true));
+        const element = await atAlphaPlanning(structure);
+        panelTitled(element, 'Households it services').dispatchEvent(new CustomEvent('offer', { detail: { name: 'onboard' } }));
+        await flush();
+
+        expect(interview(element)).toBeNull();
+        expect(element.shadowRoot.querySelector('[data-id="failure"]').textContent).toBe(
+            'This Unit has no Code__c that can be read, which Territory_Code__c is filled from.'
+        );
+    });
+
     it('offers none from a structure given whole, since only a stored one is saved from', async () => {
         loadStructure.mockResolvedValue(JSON.stringify(OFFERING));
         const element = await mount({ structure: OFFERING });

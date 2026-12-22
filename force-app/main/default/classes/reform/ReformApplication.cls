@@ -16,7 +16,10 @@
  *
  * - `start` is the node of the one record the interview begins with. An edge offers the interview
  *   beside its list's New (`"application": "onboard"` on an edge whose child is that node), and the
- *   start record is filed under the place as the list's New files a record.
+ *   start record is filed under the place as the list's New files a record. An edge whose rows open
+ *   another node can offer one that starts there: `"application": { "name": "onboard", "fill":
+ *   { "Territory_Code__c": "Code__c" } }` gives the start's Territory_Code__c the place's Code__c, and the
+ *   person needs to be able to make the start record, not the row.
  * - A step's records are drawn `under` the records of an earlier step, or under the record one of
  *   that step's lookups holds ("role.ContactId": the person a contact role names).
  * - `field` is the lookup on the step's records that takes that record's Id. A step with no field
@@ -121,28 +124,62 @@ global with sharing class ReformApplication {
       found.add('applications need a structure written as nodes and edges');
       return found;
     }
-    Map<String, String> startOf = new Map<String, String>();
+    Map<String, Step> startOf = new Map<String, Step>();
     for (String name : applications.keySet()) {
       Application declared = read(structure, name, new List<Object>(), found);
       if (declared != null && !declared.steps.isEmpty()) {
-        startOf.put(name, declared.steps[0].node);
+        startOf.put(name, declared.steps[0]);
       }
     }
     Integer at = 0;
     for (Object edge : items(structure.get('edges'))) {
       at++;
       Map<String, Object> keyed = ReformDefinition.keyed(edge);
-      String offered = text(keyed.get('application'));
-      if (offered == null) {
+      Object written = keyed.get('application');
+      Map<String, Object> offer = ReformDefinition.keyed(written);
+      String offered = text(written instanceof Map<String, Object> ? offer.get('name') : written);
+      if (written == null || (offered == null && !(written instanceof Map<String, Object>))) {
         continue;
       }
-      if (!applications.containsKey(offered)) {
-        found.add('Edge ' + at + ' offers the application ' + offered + ', and there is none by that name');
-      } else if (startOf.containsKey(offered) && startOf.get(offered) != text(keyed.get('child'))) {
-        found.add('Edge ' + at + ' offers the application ' + offered + ', which starts at ' + startOf.get(offered) + ', not at the edge\'s child ' + keyed.get('child'));
+      String place = 'Edge ' + at + ' offers the application ' + offered;
+      if (offered == null || !applications.containsKey(offered)) {
+        found.add(place + ', and there is none by that name');
+      } else if (startOf.containsKey(offered)) {
+        Step start = startOf.get(offered);
+        if (offer.get('fill') != null) {
+          fillProblems(place, keyed, offer.get('fill'), start, structure, found);
+        } else if (start.node != text(keyed.get('child'))) {
+          found.add(place + ', which starts at ' + start.node + ', not at the edge\'s child ' + keyed.get('child'));
+        }
       }
     }
     return found;
+  }
+
+  // An offer with `fill`: the interview starts at the node the edge opens, and each field of the
+  // start named takes the value of a field of the place's record.
+  private static void fillProblems(String place, Map<String, Object> edge, Object written, Step start, Map<String, Object> structure, List<String> found) {
+    Object opens = edge.get('opens') instanceof Map<String, Object> ? ((Map<String, Object>) edge.get('opens')).get('node') : edge.get('opens');
+    if (start.node != text(opens)) {
+      found.add(place + ' with fill, which starts at ' + start.node + ', not at the node the edge opens');
+      return;
+    }
+    Map<String, Object> fill = ReformDefinition.keyed(written);
+    if (fill.isEmpty()) {
+      found.add(place + ': fill must be an object, each key a field of ' + start.node + ' and each value a field of ' + edge.get('parent'));
+      return;
+    }
+    String parent = text(edge.get('parent'));
+    Step origin = step(place + ', fill', parent, ReformDefinition.keyed(structure.get('nodes')).get(parent), null, found);
+    for (String target : fill.keySet()) {
+      if (Naming.field(start.plan.model, target) == null) {
+        found.add(place + ', fill: ' + start.plan.model.name() + ' has no field ' + target);
+      }
+      String source = text(fill.get(target));
+      if (origin != null && (source == null || Naming.field(origin.plan.model, source) == null)) {
+        found.add(place + ', fill: ' + origin.plan.model.name() + ' has no field ' + source);
+      }
+    }
   }
 
   //* The declaration

@@ -231,6 +231,32 @@ describe('interviews (applications)', () => {
         expect(shape.edges.map((edge) => edge.application)).toEqual([undefined, 'onboard', undefined]);
     });
 
+    it('reads an offer that starts at the record the rows open, with what the place gives it', () => {
+        const opening = (application, opens = 'relation') =>
+            read({ nodes, edges: [{ ...offering(application)[0], opens }], applications: { meet: { start: 'relation', steps: [] } } });
+
+        const shape = opening({ name: 'meet', fill: { Territory_Code__c: 'Code__c' } });
+        expect(shape.problems).toEqual([]);
+        expect(shape.edges[0].application).toBe('meet');
+        expect(shape.edges[0].applicationFill).toEqual({ Territory_Code__c: 'Code__c' });
+        expect(opening({ name: 'meet', fill: { A: 'B' } }, { node: 'relation', path: 'X' }).problems).toEqual([]);
+
+        const refused = (application, opens) => {
+            const wrong = opening(application, opens);
+            expect(wrong.edges[0].application).toBeUndefined();
+            expect(wrong.edges[0].applicationFill).toBeUndefined();
+            return wrong.problems[0];
+        };
+        expect(refused({ name: 'meet', fill: { A: 'B' } }, 'ticket')).toBe(
+            'Edge 1 offers the application meet with fill, which starts at relation, not at the node the edge opens'
+        );
+        const shapeOfFill = 'Edge 1 offers the application meet: fill must be an object, each key a field of relation and each value a field of team';
+        expect(refused({ name: 'meet', fill: {} })).toBe(shapeOfFill);
+        expect(refused({ name: 'meet', fill: 'Code__c' })).toBe(shapeOfFill);
+        expect(refused({ name: 'meet', fill: { A: '' } })).toBe(shapeOfFill);
+        expect(refused({ name: 'meet' })).toBe("Edge 1 offers the application meet, which starts at relation, not at the edge's child engagement");
+    });
+
     it('says when applications are not an object', () => {
         expect(read({ nodes, applications: [] }).problems).toEqual(['applications must be an object, each key an application']);
         expect(read({ nodes }).applications).toEqual({});

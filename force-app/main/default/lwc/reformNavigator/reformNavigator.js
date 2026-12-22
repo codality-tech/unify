@@ -46,7 +46,9 @@ const runningOver = (label) => `${label} works on the record as it is stored, an
  * An edge can offer an interview beside its list's New (an application of the structure): several
  * records entered on one screen and saved together (c-reform-application). It takes the place's
  * room while it is open, the trail stays, and once it is saved the navigator moves to what it made:
- * the record the list's row opens, as a click on that row would. Only from a stored structure.
+ * the record the list's row opens, as a click on that row would. One that starts at the record the
+ * rows open takes values from the place's own fields, and is offered to whoever may make that
+ * record, whether or not they may make the row. Only from a stored structure.
  *
  * A form here that holds something typed and not saved, the record's own or one a list has open, is
  * not drawn over without a question: moving on, loading the place again and running an action each
@@ -70,6 +72,8 @@ export default class ReformNavigator extends LightningElement {
     parents = {};
     // And for each of its node's actions that has a showWhen rule, whether this record meets it.
     offers = [];
+    // For each node an interview starts at that is not its list's own, whether this person may make one.
+    startable = {};
     notes = [];
     failure;
     busy = false;
@@ -147,11 +151,13 @@ export default class ReformNavigator extends LightningElement {
         this.busy = true;
         let parents = {};
         let offers = [];
+        let startable = {};
         let name = step.name;
         try {
             if (step.recordId) {
                 // Asked beside the read below; it answers for every rule and never rejects.
                 const asked = this.offersAt(step);
+                const starting = this.startableFrom(step);
                 const fields = [...new Set(this.edgesUp(step.node).map((edge) => edge.field))];
                 const view = await listPage({ blueprint: this.reader(step.node, step.recordId, fields), pageSize: 1, skip: 0 });
                 const row = view && view.rows && view.rows[0];
@@ -164,6 +170,7 @@ export default class ReformNavigator extends LightningElement {
                     name = name || firstValue(view.columns.slice(fields.length), row);
                 }
                 offers = await asked;
+                startable = await starting;
             }
             if (move !== this.latestMove) {
                 return;
@@ -175,6 +182,7 @@ export default class ReformNavigator extends LightningElement {
             }
             parents = {};
             offers = [];
+            startable = {};
             this.failure = messageOf(error);
         } finally {
             if (move === this.latestMove) {
@@ -185,6 +193,7 @@ export default class ReformNavigator extends LightningElement {
         this.interview = undefined;
         this.parents = parents;
         this.offers = offers;
+        this.startable = startable;
         if (keeping) {
             // After the next draw, so a list of what this belongs to asks with the lookup as it now is.
             await Promise.resolve();
@@ -309,23 +318,77 @@ export default class ReformNavigator extends LightningElement {
             return [];
         }
         const application = this.shape.applications[edge.application];
-        return application ? [{ name: application.name, label: application.label }] : [];
+        if (!application) {
+            return [];
+        }
+        const offer = { name: application.name, label: application.label };
+        // The list knows whether its own kind of record may be made, and not whether another may.
+        return [edge.applicationFill ? { ...offer, allowed: this.startable[application.start] === true } : offer];
+    }
+
+    // The nodes interviews here start at through `fill`, each with whether this person may make its
+    // record: what a list of that node says of its New. Asked beside the place's read; never rejects.
+    async startableFrom(step) {
+        const starts = !this.structureName || this.hasGivenStructure
+            ? []
+            : this.edgesDown(step.node)
+                  .filter((edge) => edge.applicationFill)
+                  .map((edge) => this.shape.applications[edge.application].start);
+        const found = {};
+        await Promise.all(
+            [...new Set(starts)].map(async (alias) => {
+                try {
+                    const view = await listPage({ blueprint: this.reader(alias, step.recordId, []), pageSize: 1, skip: 0 });
+                    found[alias] = !!view && view.canCreate === true;
+                } catch (error) {
+                    found[alias] = false;
+                }
+            })
+        );
+        return found;
+    }
+
+    // What an interview's start takes from this place: the lookup New would fill, or each field the
+    // edge's `fill` names, read from the record here. A place with nothing there has nothing to give.
+    async startParameters(edge) {
+        if (!edge.applicationFill) {
+            return [{ name: edge.field, fixedValue: this.here.recordId }];
+        }
+        const targets = Object.keys(edge.applicationFill);
+        const sources = targets.map((field) => edge.applicationFill[field]);
+        const view = await listPage({ blueprint: this.reader(edge.parent, this.here.recordId, sources), pageSize: 1, skip: 0 });
+        const row = view && view.rows && view.rows[0];
+        return targets.map((name, index) => {
+            const column = row && view.columns[index];
+            const value = column && !(column.problems || []).length ? row[column.name] : undefined;
+            if (value === undefined || value === null || value === '') {
+                throw new Error(`This ${this.labelOf(edge.parent)} has no ${sources[index]} that can be read, which ${name} is filled from.`);
+            }
+            return { name, fixedValue: value };
+        });
     }
 
     // An interview chosen beside a list's New: it starts at the list's own kind of record, filed under
-    // this record as New would file it.
+    // this record as New would file it, or at the record the list's rows open.
     async handleOffer(event) {
         const edge = this.shape.edges[Number(event.currentTarget.dataset.index)];
         const application = this.shape.applications[event.detail.name];
         if (!application || !(await this.mayLose(LEAVING))) {
             return;
         }
-        this.interview = {
-            key: `${this.placeKey}:interview:${edge.index}`,
-            edgeIndex: edge.index,
-            application,
-            parameters: [{ name: edge.field, fixedValue: this.here.recordId }]
-        };
+        const move = this.latestMove;
+        try {
+            const parameters = await this.startParameters(edge);
+            if (move !== this.latestMove) {
+                return;
+            }
+            this.failure = undefined;
+            this.interview = { key: `${this.placeKey}:interview:${edge.index}`, edgeIndex: edge.index, application, parameters };
+        } catch (error) {
+            if (move === this.latestMove) {
+                this.failure = messageOf(error);
+            }
+        }
     }
 
     handleInterviewCancel() {
@@ -338,8 +401,8 @@ export default class ReformNavigator extends LightningElement {
         const edge = this.shape.edges[this.interview.edgeIndex];
         const startId = event.detail.startId;
         this.interview = undefined;
-        let target = { node: edge.child, recordId: startId };
-        if (edge.opens) {
+        let target = { node: edge.applicationFill ? edge.opens.node : edge.child, recordId: startId };
+        if (edge.opens && !edge.applicationFill) {
             try {
                 const blueprint = this.reader(edge.child, startId, []);
                 if (edge.opens.path) {

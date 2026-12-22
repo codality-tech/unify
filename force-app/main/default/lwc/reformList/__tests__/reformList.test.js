@@ -459,6 +459,23 @@ describe('c-reform-list offering interviews', () => {
         expect(heard.mock.calls[0][0].detail).toEqual({ name: 'onboard' });
     });
 
+    it('goes by what an interview says of itself, not by New, when it starts at another kind of record', async () => {
+        listPage.mockResolvedValue(view({ canCreate: false }));
+        const element = createElement('c-reform-list', { is: ReformList });
+        Object.assign(element, {
+            blueprint: BLUEPRINT,
+            offers: [
+                { name: 'may', label: 'May', allowed: true },
+                { name: 'mayNot', label: 'May not', allowed: false }
+            ]
+        });
+        document.body.appendChild(element);
+        await flush();
+
+        expect(element.shadowRoot.querySelector('[data-id="new"]')).toBeNull();
+        expect([...element.shadowRoot.querySelectorAll('[data-id="offer"]')].map((offer) => offer.label)).toEqual(['May']);
+    });
+
     it('offers none where New is not offered', async () => {
         listPage.mockResolvedValue(view({ canCreate: false }));
         const element = createElement('c-reform-list', { is: ReformList });

@@ -66,7 +66,8 @@ export default class ReformList extends NavigationMixin(LightningElement) {
     @api hideSearch = false;
     /**
      * Interviews offered beside New, each { name, label }: choosing one fires `offer` with { name }.
-     * Drawn only where New is, since an interview begins with a record of the list's own kind.
+     * Drawn only where New is, since an interview begins with a record of the list's own kind; one
+     * that begins with another kind says for itself whether it may be made (`allowed`).
      */
     @api offers;
 
@@ -347,7 +348,8 @@ export default class ReformList extends NavigationMixin(LightningElement) {
     }
 
     get offered() {
-        return this.canCreate && Array.isArray(this.offers) ? this.offers : [];
+        const offers = this.view && Array.isArray(this.offers) ? this.offers : [];
+        return offers.filter((offer) => (offer.allowed === undefined ? this.canCreate : offer.allowed));
     }
 
     handleOffer(event) {
