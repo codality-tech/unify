@@ -792,3 +792,95 @@ describe('c-reform-entry', () => {
         });
     });
 });
+
+describe('c-reform-entry in an interview', () => {
+    // A ticket whose contact is chosen among the people entered elsewhere on the screen, or made here.
+    const TICKET = {
+        objectName: 'Case',
+        label: 'Ticket',
+        recordId: null,
+        saved: false,
+        problems: [],
+        parts: [
+            part({ name: 'Subject', label: 'Subject', dataType: 'STRING', value: null }),
+            part({
+                name: 'ContactId',
+                label: 'Contact',
+                dataType: 'REFERENCE',
+                lookupTo: 'Contact',
+                value: null,
+                required: true,
+                createBlueprint: 'people',
+                createLabel: 'New Person'
+            })
+        ]
+    };
+    const PEOPLE = [
+        { value: 'r2', label: 'Ada Lovelace (Contact 1)' },
+        { value: 'r3', label: 'Contact 2' }
+    ];
+
+    beforeEach(() => {
+        computeForm.mockReset();
+        computeForm.mockResolvedValue(TICKET);
+    });
+
+    afterEach(() => {
+        while (document.body.firstChild) {
+            document.body.removeChild(document.body.firstChild);
+        }
+    });
+
+    it('draws a chosen lookup as a choice of the records entered, and holds the key of the one chosen', async () => {
+        const element = await mount({ blueprint: { name: 'tickets' }, hideActions: true, choices: { ContactId: PEOPLE } });
+        const changed = jest.fn();
+        element.addEventListener('entrychange', changed);
+
+        const choice = element.shadowRoot.querySelector('[data-id="choice"]');
+        expect(choice.options).toEqual(PEOPLE);
+        expect(element.shadowRoot.querySelector('lightning-record-picker[data-field="ContactId"]')).toBeNull();
+        expect(element.shadowRoot.querySelector('[data-id="make"]').label).toBe('New Person');
+
+        choice.dispatchEvent(new CustomEvent('change', { detail: { value: 'r2' } }));
+        await flush();
+
+        expect(changed).toHaveBeenCalled();
+        expect(element.collect().values).toEqual({ ContactId: { chosen: 'r2' } });
+        expect(element.describe('ContactId')).toEqual({ holds: true, name: undefined });
+        expect(element.unsaved).toBe(true);
+    });
+
+    it('drops a choice whose record is no longer on the screen', async () => {
+        const element = await mount({ blueprint: { name: 'tickets' }, hideActions: true, choices: { ContactId: PEOPLE } });
+        element.shadowRoot.querySelector('[data-id="choice"]').dispatchEvent(new CustomEvent('change', { detail: { value: 'r3' } }));
+        await flush();
+
+        element.choices = { ContactId: [PEOPLE[0]] };
+        await flush();
+
+        expect(element.collect().values).toEqual({});
+        expect(element.describe('ContactId').holds).toBe(false);
+    });
+
+    it('names what a lookup holds when a record is made there, and the form by what was typed', async () => {
+        const element = await mount({ blueprint: { name: 'tickets' }, hideActions: true });
+        element.useNewRecord('ContactId', { LastName: 'Lovelace' }, 'Ada Lovelace');
+        inputFor(element, 'Subject').dispatchEvent(new CustomEvent('change', { detail: { value: 'Welcome call' } }));
+        await flush();
+
+        expect(element.describe('ContactId')).toEqual({ holds: true, name: 'Ada Lovelace' });
+        expect(element.describe()).toEqual({ holds: true, name: 'Welcome call' });
+    });
+
+    it('shows what the server refused for its record', async () => {
+        const element = await mount({ blueprint: { name: 'tickets' }, hideActions: true });
+
+        element.showRefusal('Required: Contact');
+        await flush();
+        expect(element.shadowRoot.querySelector('[data-id="failure"]').textContent).toBe('Required: Contact');
+
+        element.showRefusal(undefined);
+        await flush();
+        expect(element.shadowRoot.querySelector('[data-id="failure"]')).toBeNull();
+    });
+});

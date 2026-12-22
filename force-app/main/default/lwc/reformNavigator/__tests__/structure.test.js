@@ -166,3 +166,73 @@ describe('the column that names a linked record', () => {
         expect(nameColumnFor('Id')).toBe('Name');
     });
 });
+
+describe('interviews (applications)', () => {
+    const nodes = {
+        team: { blueprint: 'teams' },
+        engagement: { blueprint: 'engagements' },
+        relation: { blueprint: 'relations' },
+        ticket: { blueprint: 'tickets' },
+        followup: { blueprint: 'tickets' }
+    };
+    const onboard = {
+        label: 'Onboard a company',
+        start: 'engagement',
+        steps: [
+            { node: 'relation', under: 'engagement.AccountId', field: 'AccountId', label: 'People', least: 1 },
+            { node: 'ticket', under: 'engagement.AccountId', choose: { ContactId: 'relation.ContactId' } },
+            { node: 'followup', under: 'ticket', field: 'ParentId', choose: { ContactId: 'relation.ContactId' } }
+        ]
+    };
+    const offering = (application) => [{ parent: 'team', child: 'engagement', field: 'Team__c', application }];
+
+    it('reads an interview, its steps in order with the start first, and the edge that offers it', () => {
+        const shape = read({ nodes, edges: offering('onboard'), applications: { onboard } });
+
+        expect(shape.problems).toEqual([]);
+        const application = shape.applications.onboard;
+        expect(application.label).toBe('Onboard a company');
+        expect(application.start).toBe('engagement');
+        expect(application.steps.map((step) => step.name)).toEqual(['engagement', 'relation', 'ticket', 'followup']);
+        expect(application.steps[1]).toMatchObject({ node: 'relation', label: 'People', field: 'AccountId', least: 1, under: { step: 'engagement', lookup: 'AccountId' } });
+        expect(application.steps[2].field).toBeUndefined();
+        expect(application.steps[2].choose.ContactId).toEqual({ written: 'relation.ContactId', step: 'relation', lookup: 'ContactId' });
+        expect(application.steps[3].under).toEqual({ written: 'ticket', step: 'ticket', lookup: undefined });
+        expect(shape.edges[0].application).toBe('onboard');
+    });
+
+    it('leaves out an interview with a mistake, says where it is, and offers it nowhere', () => {
+        const wrong = {
+            start: 'engagement',
+            steps: [
+                { node: 'ticket', under: 'relation' },
+                { node: 'relation', under: 'engagement', choose: { ContactId: 'nobody.Id' } },
+                { node: 'engagement', under: 'engagement' }
+            ]
+        };
+        const shape = read({
+            nodes,
+            edges: [...offering('wrong'), ...offering('onboard'), { parent: 'engagement', child: 'ticket', field: 'X', application: 'onboard' }],
+            applications: { wrong, onboard, lost: { start: 'nowhere' }, odd: 'not an object' }
+        });
+
+        expect(shape.applications.wrong).toBeUndefined();
+        expect(shape.applications.lost).toBeUndefined();
+        expect(Object.keys(shape.applications)).toEqual(['onboard']);
+        expect(shape.problems).toEqual([
+            'Application wrong, step 1: under must name a step declared before this one',
+            'Application wrong, step 2: ContactId chooses from nobody.Id, which is not a step declared before this one',
+            'Application wrong, step 3: another step is called engagement already; give this one a name',
+            'Application lost: start must name a node',
+            'Application odd: start must name a node',
+            'Edge 1 offers the application wrong, which is not one that can be used',
+            "Edge 3 offers the application onboard, which starts at engagement, not at the edge's child ticket"
+        ]);
+        expect(shape.edges.map((edge) => edge.application)).toEqual([undefined, 'onboard', undefined]);
+    });
+
+    it('says when applications are not an object', () => {
+        expect(read({ nodes, applications: [] }).problems).toEqual(['applications must be an object, each key an application']);
+        expect(read({ nodes }).applications).toEqual({});
+    });
+});

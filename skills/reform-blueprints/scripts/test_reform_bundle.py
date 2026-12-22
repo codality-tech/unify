@@ -194,6 +194,51 @@ class CheckTest(unittest.TestCase):
         one(errors, '"confrim"')
         one(errors, 'showWhen must be a filter')
 
+    def test_interviews(self):
+        nodes = {'team': 'teams', 'engagement': 'engagements', 'relation': 'relations', 'ticket': 'tickets'}
+        onboard = {'label': 'Onboard', 'start': 'engagement', 'steps': [
+            {'node': 'relation', 'under': 'engagement.AccountId', 'field': 'AccountId', 'least': 1},
+            {'node': 'ticket', 'under': 'engagement.AccountId', 'choose': {'ContactId': 'relation.ContactId'}},
+        ]}
+        errors, warnings, _ = checked({'blueprints': [{'name': 'x', 'sobjectName': 'Account', 'structure': {
+            'nodes': nodes, 'applications': {'onboard': onboard},
+            'edges': [{'parent': 'team', 'child': 'engagement', 'field': 'Team__c', 'application': 'onboard'}]}}]})
+        self.assertEqual([], [e for e in errors if 'application' in e], errors)
+        self.assertEqual([], [w for w in warnings if 'application' in w], warnings)
+
+        errors, warnings, _ = checked({'blueprints': [{'name': 'x', 'sobjectName': 'Account', 'structure': {
+            'nodes': nodes,
+            'applications': {
+                'onboard': onboard,
+                'wrong': {'start': 'engagement', 'steps': [
+                    {'node': 'ticket', 'under': 'relation'},
+                    {'node': 'relation', 'under': 'engagement', 'choose': {'ContactId': 'nobody.Id'}, 'least': -1, 'feild': 'X'},
+                    {'node': 'engagement', 'under': 'engagement', 'field': 'ParentId'},
+                    {'node': 'ticket', 'name': 'loose', 'under': 'engagement'},
+                ]},
+                'lost': {'start': 'nowhere'},
+            },
+            'edges': [
+                {'parent': 'team', 'child': 'engagement', 'field': 'Team__c', 'application': 'wrong'},
+                {'parent': 'engagement', 'child': 'ticket', 'field': 'X', 'application': 'onboard'},
+                {'parent': 'team', 'child': 'engagement', 'field': 'Team__c', 'application': 'nothing', 'only': 'down'},
+            ]}}]})
+        one(errors, 'application wrong step 1: under must name a step declared before this one')
+        one(errors, 'ContactId chooses from nobody.Id')
+        one(errors, 'least must be a whole number')
+        one(errors, '"feild"')
+        one(errors, 'another step is called engagement already')
+        one(errors, 'application lost: start must name a node')
+        one(errors, 'offers the application wrong, which is not one')
+        one(errors, "starts at engagement, not at the edge's child ticket")
+        one(errors, 'offers the application nothing')
+        one(warnings, 'step 4: has no field and chooses nothing')
+
+    def test_applications_must_be_an_object(self):
+        errors, _, _ = checked({'blueprints': [{'name': 'x', 'sobjectName': 'Account', 'structure': {
+            'nodes': {'a': 'accounts'}, 'edges': [], 'applications': []}}]})
+        one(errors, 'applications must be an object')
+
 
 class NameTest(unittest.TestCase):
     """A blueprint's name is a custom metadata record's name (DeveloperName)."""

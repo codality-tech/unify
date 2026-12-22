@@ -36,6 +36,8 @@ export default class ReformPanel extends LightningElement {
     @api openInPlace = false;
     /** A user whose access the list shows beside each row (the access lens; see reformList). */
     @api lensUserId;
+    /** Interviews the list offers beside New, each { name, label }; the list's `offer` is passed on. */
+    @api offers;
 
     entering = false;
     enteringId;
@@ -113,6 +115,10 @@ export default class ReformPanel extends LightningElement {
 
     handleDeleted(event) {
         this.dispatchEvent(new CustomEvent('deleted', { detail: event.detail }));
+    }
+
+    handleOffer(event) {
+        this.dispatchEvent(new CustomEvent('offer', { detail: event.detail }));
     }
 
     get entryClass() {

@@ -54,7 +54,7 @@
                     <p lwc:if={hereAccess} class="slds-m-left_small slds-p-bottom_x-small" data-id="lens-here">{hereAccess}</p>
                 </div>
 
-                <div lwc:if={hasActions} class="slds-m-bottom_small" data-id="actions">
+                <div lwc:if={showActions} class="slds-m-bottom_small" data-id="actions">
                     <template for:each={actions} for:item="action">
                         <lightning-button
                             key={action.label}
@@ -81,7 +81,22 @@
                     </template>
                 </template>
 
-                <div lwc:if={atRecord} class="slds-grid slds-wrap slds-gutters_small">
+                <template lwc:if={interviewing}>
+                    <template for:each={interviews} for:item="open">
+                        <c-reform-application
+                            key={open.key}
+                            structure-name={structureName}
+                            application={open.application}
+                            nodes={shape.nodes}
+                            parameters={open.parameters}
+                            onsaved={handleInterviewSaved}
+                            oncancel={handleInterviewCancel}
+                            data-id="interview"
+                        ></c-reform-application>
+                    </template>
+                </template>
+
+                <div lwc:elseif={atRecord} class="slds-grid slds-wrap slds-gutters_small">
                     <div class="slds-col slds-size_1-of-1 slds-large-size_1-of-3">
                         <template for:each={upLists} for:item="up">
                             <div key={up.key} class="slds-box slds-box_x-small slds-m-bottom_small">
@@ -119,6 +134,8 @@
                                     page-size={pageSize}
                                     open-in-place
                                     lens-user-id={lensUserId}
+                                    offers={panel.offers}
+                                    onoffer={handleOffer}
                                     onopen={handleOpenDown}
                                     onsaved={handleChildChanged}
                                     ondeleted={handleChildChanged}

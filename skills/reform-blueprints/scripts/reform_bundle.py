@@ -84,13 +84,15 @@ CREATE = {'blueprint', 'fill'}
 PICK = {'blueprint'}
 CONTENT = {'content'}
 COLUMN = {'name', 'label', 'open'}
-FLAT = {'start', 'startFilter', 'nodes', 'edges'}
+FLAT = {'start', 'startFilter', 'nodes', 'edges', 'applications'}
 NODE = {'blueprint', 'label', 'actions'}
-EDGE = {'parent', 'child', 'field', 'label', 'labelUp', 'opens', 'only', 'filter', 'createable', 'updateable', 'deleteable'}
+EDGE = {'parent', 'child', 'field', 'label', 'labelUp', 'opens', 'only', 'filter', 'createable', 'updateable', 'deleteable', 'application'}
+APPLICATION = {'label', 'start', 'steps'}
+STEP = {'node', 'name', 'label', 'under', 'field', 'choose', 'least'}
 OPENS = {'node', 'path'}
 ACTION = {'label', 'type', 'name', 'namespace', 'recordInput', 'inputs', 'openOutput', 'confirm', 'showWhen'}
 NESTED = DEFINITION | {'related', 'lookups', 'alias', 'startFilter'}
-RELATION = (EDGE - {'parent', 'child'}) | {'blueprint'}
+RELATION = (EDGE - {'parent', 'child', 'application'}) | {'blueprint'}
 
 REFERENCE = re.compile(r'\{~\s*([A-Za-z0-9_-]+)((?:\.[A-Za-z0-9_]+)*)\s*\}')
 QUOTED_REFERENCE = re.compile(r"'\s*\{~[^}]*\}\s*'")
@@ -339,6 +341,8 @@ def check_structure(report, where, structure, stored_fields):
     if isinstance(flat.get('startFilter'), str):
         no_alias(report, where, flat['startFilter'], 'startFilter')
 
+    applications = check_applications(report, where, flat.get('applications'), nodes)
+
     edges = []
     seen = {}
     for at, edge in enumerate(as_list(report, where, flat.get('edges'), 'edges'), 1):
@@ -363,6 +367,13 @@ def check_structure(report, where, structure, stored_fields):
                 report.error(here, f'opens {opens.get("node")}, which is not a node')
         if edge.get('only') not in (None, 'up', 'down'):
             report.error(here, 'only must be "up" or "down"')
+        offered = edge.get('application')
+        if offered is not None:
+            if offered not in applications:
+                report.error(here, f'offers the application {offered}, which is not one that can be used')
+            elif not broken and applications[offered] != edge.get('child'):
+                report.error(here, f'offers the application {offered}, which starts at {applications[offered]}, '
+                                   f'not at the edge\'s child {edge.get("child")}')
         rule = edge.get('filter')
         if rule is not None:
             if not isinstance(rule, str):
@@ -444,6 +455,72 @@ def flatten(report, where, root):
     if root.get('startFilter'):
         flat['startFilter'] = root['startFilter']
     return flat
+
+
+def check_applications(report, where, written, nodes):
+    """
+    A structure's interviews, as the navigator reads them (structure.js applicationsOf): each step
+    a node, under and choosing from steps declared before it. Whether a step's lookups are there is
+    the org's to say (ReformApplication.problemsIn, through problems()). Returns {name: start node}
+    for each interview with nothing wrong.
+    """
+    if written is None:
+        return {}
+    if not isinstance(written, dict):
+        report.error(where, 'applications must be an object, each key an application')
+        return {}
+    usable = {}
+    for name, declared in written.items():
+        about = f'{where} application {name}'
+        if not isinstance(declared, dict) or declared.get('start') not in nodes:
+            report.error(about, 'start must name a node')
+            continue
+        keys_known(report, about, declared, APPLICATION, 'an application')
+        listed = declared.get('steps') if declared.get('steps') is not None else []
+        if not isinstance(listed, list):
+            report.error(about, 'steps must be a list')
+            continue
+        steps = [declared['start']]
+        clean = True
+        for at, step in enumerate(listed, 1):
+            here = f'{about} step {at}'
+            if not isinstance(step, dict) or step.get('node') not in nodes:
+                report.error(here, 'node must name a node')
+                clean = False
+                continue
+            keys_known(report, here, step, STEP, 'a step')
+            step_name = step.get('name') or step['node']
+            if step_name in steps:
+                report.error(here, f'another step is called {step_name} already; give this one a name')
+                clean = False
+            if not step_reference(step.get('under'), steps):
+                report.error(here, 'under must name a step declared before this one')
+                clean = False
+            chosen = step.get('choose')
+            if chosen is not None and not isinstance(chosen, dict):
+                report.error(here, 'choose must be an object: each lookup, and the step it chooses from')
+                clean = False
+            for field, source in (chosen or {}).items() if isinstance(chosen, dict) else ():
+                if not step_reference(source, steps):
+                    report.error(here, f'{field} chooses from {source}, which is not a step declared before this one')
+                    clean = False
+            least = step.get('least')
+            if least is not None and (isinstance(least, bool) or not isinstance(least, int) or least < 0):
+                report.error(here, 'least must be a whole number, 0 or more')
+                clean = False
+            if step.get('field') is None and not chosen:
+                report.warn(here, 'has no field and chooses nothing: its records are tied to nothing else on the screen')
+            steps.append(step_name)
+        if clean:
+            usable[name] = declared['start']
+    return usable
+
+
+def step_reference(written, steps):
+    """'person' or 'role.ContactId': a step declared before, and one of its lookups."""
+    if not isinstance(written, str) or not written.strip():
+        return False
+    return written.strip().split('.')[0] in steps
 
 
 def check_actions(report, where, actions):

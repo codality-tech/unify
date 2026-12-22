@@ -43,6 +43,11 @@ const runningOver = (label) => `${label} works on the record as it is stored, an
  * action with a `showWhen` rule is drawn only on a record that meets it, asked of the server each
  * time the place is drawn.
  *
+ * An edge can offer an interview beside its list's New (an application of the structure): several
+ * records entered on one screen and saved together (c-reform-application). It takes the place's
+ * room while it is open, the trail stays, and once it is saved the navigator moves to what it made:
+ * the record the list's row opens, as a click on that row would. Only from a stored structure.
+ *
  * A form here that holds something typed and not saved, the record's own or one a list has open, is
  * not drawn over without a question: moving on, loading the place again and running an action each
  * ask first. Leaving the page itself (another tab, the browser's own back) is out of its reach.
@@ -77,6 +82,8 @@ export default class ReformNavigator extends LightningElement {
     lensUserId;
     hereLevel;
     hereAsked = 0;
+    // The interview open at this place: { key, edgeIndex, application, parameters }.
+    interview;
 
     async connectedCallback() {
         this.offerLens();
@@ -175,6 +182,7 @@ export default class ReformNavigator extends LightningElement {
             }
         }
         this.trail = [...before, { node: step.node, recordId: step.recordId, name }];
+        this.interview = undefined;
         this.parents = parents;
         this.offers = offers;
         if (keeping) {
@@ -191,7 +199,9 @@ export default class ReformNavigator extends LightningElement {
 
     // Whether a form here holds something typed and not saved: the record's own, or one a list has open.
     holdsUnsaved() {
-        return [...this.template.querySelectorAll('c-reform-entry[data-id="form"], c-reform-panel')].some((holder) => holder.unsaved === true);
+        return [...this.template.querySelectorAll('c-reform-entry[data-id="form"], c-reform-panel, c-reform-application')].some(
+            (holder) => holder.unsaved === true
+        );
     }
 
     // Asked before anything that leaves this place or draws it again, since either loses what was
@@ -250,6 +260,11 @@ export default class ReformNavigator extends LightningElement {
         return this.actions.length > 0;
     }
 
+    // An action works on the record here, which an open interview has taken the room of.
+    get showActions() {
+        return this.hasActions && !this.interview;
+    }
+
     get hasGivenStructure() {
         return this.structure !== undefined && this.structure !== null && this.structure !== '';
     }
@@ -284,6 +299,71 @@ export default class ReformNavigator extends LightningElement {
             this.failure = messageOf(error);
             this.busy = false;
         }
+    }
+
+    //* Interviews
+
+    // The interviews an edge's list offers beside New: only from a stored structure, as actions.
+    offersOf(edge) {
+        if (!edge.application || !this.structureName || this.hasGivenStructure) {
+            return [];
+        }
+        const application = this.shape.applications[edge.application];
+        return application ? [{ name: application.name, label: application.label }] : [];
+    }
+
+    // An interview chosen beside a list's New: it starts at the list's own kind of record, filed under
+    // this record as New would file it.
+    async handleOffer(event) {
+        const edge = this.shape.edges[Number(event.currentTarget.dataset.index)];
+        const application = this.shape.applications[event.detail.name];
+        if (!application || !(await this.mayLose(LEAVING))) {
+            return;
+        }
+        this.interview = {
+            key: `${this.placeKey}:interview:${edge.index}`,
+            edgeIndex: edge.index,
+            application,
+            parameters: [{ name: edge.field, fixedValue: this.here.recordId }]
+        };
+    }
+
+    handleInterviewCancel() {
+        this.interview = undefined;
+    }
+
+    // Saved: on to the record the list's row for the start record opens (the record a link row
+    // links to), or to the start record itself, as a click on that row would go.
+    async handleInterviewSaved(event) {
+        const edge = this.shape.edges[this.interview.edgeIndex];
+        const startId = event.detail.startId;
+        this.interview = undefined;
+        let target = { node: edge.child, recordId: startId };
+        if (edge.opens) {
+            try {
+                const blueprint = this.reader(edge.child, startId, []);
+                if (edge.opens.path) {
+                    blueprint.columns = [{ name: nameColumnFor(edge.opens.path), open: true }, ...blueprint.columns];
+                }
+                const view = await listPage({ blueprint, pageSize: 1, skip: 0 });
+                const row = view && view.rows && view.rows[0];
+                const column = view && (view.columns || []).find((each) => each.opens);
+                if (row && column && row[column.opens]) {
+                    target = { node: edge.opens.node, recordId: row[column.opens] };
+                }
+            } catch (error) {
+                // The start record itself, then.
+            }
+        }
+        await this.arrive(this.trail, target);
+    }
+
+    get interviewing() {
+        return this.atRecord && !!this.interview;
+    }
+
+    get interviews() {
+        return this.interview ? [this.interview] : [];
     }
 
     //* The access lens
@@ -531,7 +611,7 @@ export default class ReformNavigator extends LightningElement {
                         definition[key] = edge[key];
                     }
                 });
-                return { key: `${this.placeKey}:down:${edge.index}`, index: edge.index, title: edge.label, definition };
+                return { key: `${this.placeKey}:down:${edge.index}`, index: edge.index, title: edge.label, definition, offers: this.offersOf(edge) };
             });
     }
 

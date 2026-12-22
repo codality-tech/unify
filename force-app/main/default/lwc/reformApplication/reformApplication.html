@@ -1,0 +1,68 @@
+<template>
+    <article class="slds-card">
+        <div class="slds-card__header slds-grid slds-grid_vertical-align-center">
+            <h2 class="slds-col slds-card__header-title" data-id="title">{title}</h2>
+            <lightning-button label="Cancel" onclick={handleCancel} data-id="cancel"></lightning-button>
+            <lightning-button label="Save" variant="brand" class="slds-m-left_x-small" disabled={busy} onclick={handleSave} data-id="save"></lightning-button>
+        </div>
+        <div class="slds-card__body slds-card__body_inner slds-is-relative">
+            <lightning-spinner lwc:if={busy} alternative-text="Saving" size="small"></lightning-spinner>
+
+            <div lwc:if={failure} class="slds-notify slds-notify_alert slds-alert_error slds-m-bottom_small" role="alert">
+                <span data-id="failure">{failure}</span>
+            </div>
+
+            <template for:each={items} for:item="item">
+                <div key={item.key} style={item.style}>
+                    <template lwc:if={item.isStep}>
+                        <div class="slds-grid slds-grid_vertical-align-center slds-m-top_small slds-m-bottom_x-small" data-id="step" data-step={item.step}>
+                            <h3 class="slds-col slds-text-heading_small">{item.label}</h3>
+                            <span lwc:if={item.least} class="slds-text-color_weak slds-m-right_small">{item.least}</span>
+                            <lightning-button label="Add" data-parent={item.parent} data-step={item.step} onclick={handleAdd} data-id="add"></lightning-button>
+                        </div>
+                    </template>
+                    <template lwc:else>
+                        <div class="slds-box slds-box_x-small slds-m-bottom_x-small" data-id="record" data-key={item.key}>
+                            <div lwc:if={item.canRemove} class="slds-text-align_right">
+                                <lightning-button variant="base" label="Remove" data-key={item.key} onclick={handleRemove} data-id="remove"></lightning-button>
+                            </div>
+                            <!-- Hidden, not removed, while a record for one of its lookups is entered, so what was typed stays. -->
+                            <div class={item.entryClass}>
+                                <c-reform-entry
+                                    blueprint={item.definition}
+                                    choices={item.choices}
+                                    hide-actions
+                                    data-key={item.key}
+                                    oncreaterecord={handleMake}
+                                    onnewrecord={handleNewPicked}
+                                    onentrychange={handleEntryChange}
+                                ></c-reform-entry>
+                            </div>
+                            <template lwc:if={item.makingSavedFirst}>
+                                <c-reform-entry
+                                    blueprint={item.making.blueprint}
+                                    onsaved={handleMadeSaved}
+                                    oncancel={handleMakeBack}
+                                    data-id="made-entry"
+                                ></c-reform-entry>
+                            </template>
+                            <template lwc:elseif={item.making}>
+                                <c-reform-entry blueprint={item.making.blueprint} hide-actions data-id="made-entry"></c-reform-entry>
+                                <div class="slds-m-top_small slds-text-align_right">
+                                    <lightning-button label="Back" onclick={handleMakeBack} data-id="made-back"></lightning-button>
+                                    <lightning-button
+                                        label={item.making.useLabel}
+                                        variant="brand"
+                                        class="slds-m-left_x-small"
+                                        onclick={handleMakeUse}
+                                        data-id="made-use"
+                                    ></lightning-button>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+            </template>
+        </div>
+    </article>
+</template>

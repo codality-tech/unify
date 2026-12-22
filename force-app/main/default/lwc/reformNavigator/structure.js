@@ -34,6 +34,11 @@
  * - `createable`, `updateable` and `deleteable` on an edge are laid over the child's blueprint there.
  * - `label` names the list down, and `labelUp` the record up (the parent node's label when empty).
  *
+ * `applications` declares interviews: several records entered on one screen and saved together
+ * (ReformApplication on the server says what each key means). An edge's `application` offers one
+ * beside its list's New; the interview starts at the edge's child, filed under the place as New
+ * files a record. They run only from a stored structure, which the server reads them from.
+ *
  * A node can carry `actions`: buttons on its record that run an invocable action, Apex or a flow,
  * for that record ({ "label", "type": "apex" | "flow", "name", "namespace", "recordInput",
  * "inputs", "openOutput", "confirm", "showWhen" }; ReformActions on the server says what each
@@ -214,6 +219,7 @@ function checked(flat, problems) {
         }
     });
 
+    const applications = applicationsOf(flat.applications, nodes, problems);
     const edges = [];
     const listed = flat.edges === undefined ? [] : flat.edges;
     if (!Array.isArray(listed)) {
@@ -226,7 +232,7 @@ function checked(flat, problems) {
                 return;
             }
             const opens = typeof edge.opens === 'string' ? { node: edge.opens } : edge.opens;
-            edges.push({ ...edge, opens: opens || undefined, index: edges.length });
+            edges.push({ ...edge, opens: opens || undefined, application: offered(edge, index, applications, problems), index: edges.length });
         });
     }
 
@@ -236,7 +242,97 @@ function checked(flat, problems) {
         problems.push(`start names ${start}, which is not a node`);
         start = undefined;
     }
-    return { nodes, edges, start: start || aliases[0], startFilter: flat.startFilter || undefined, problems };
+    return { nodes, edges, start: start || aliases[0], startFilter: flat.startFilter || undefined, applications, problems };
+}
+
+//* Interviews
+
+// The interviews a structure declares, by name, each with its steps in order (the start first). An
+// interview with a mistake is left out, and the mistake becomes a problem. What a step says about
+// fields is checked on the server, which knows the schema (ReformBlueprints.problems).
+function applicationsOf(written, nodes, problems) {
+    if (written === undefined || written === null) {
+        return {};
+    }
+    if (typeof written !== 'object' || Array.isArray(written)) {
+        problems.push('applications must be an object, each key an application');
+        return {};
+    }
+    const usable = {};
+    Object.keys(written).forEach((name) => {
+        const declared = written[name];
+        const about = `Application ${name}`;
+        if (!declared || typeof declared !== 'object' || !nodes[declared.start]) {
+            problems.push(`${about}: start must name a node`);
+            return;
+        }
+        const listed = declared.steps === undefined || declared.steps === null ? [] : declared.steps;
+        if (!Array.isArray(listed)) {
+            problems.push(`${about}: steps must be a list`);
+            return;
+        }
+        const steps = [{ name: declared.start, node: declared.start, choose: {}, least: 0 }];
+        const found = listed.map((step, index) => stepProblem(step, `${about}, step ${index + 1}`, nodes, steps)).filter((problem) => problem);
+        if (found.length) {
+            found.forEach((problem) => problems.push(problem));
+            return;
+        }
+        usable[name] = { name, label: typeof declared.label === 'string' && declared.label.trim() ? declared.label : name, start: declared.start, steps };
+    });
+    return usable;
+}
+
+// What is wrong with one step, or nothing, when it is added to the steps before it.
+function stepProblem(step, place, nodes, steps) {
+    if (!step || typeof step !== 'object' || !nodes[step.node]) {
+        return `${place}: node must name a node`;
+    }
+    const name = step.name || step.node;
+    if (steps.some((earlier) => earlier.name === name)) {
+        return `${place}: another step is called ${name} already; give this one a name`;
+    }
+    const under = referenceTo(step.under, steps);
+    if (!under) {
+        return `${place}: under must name a step declared before this one`;
+    }
+    const choose = {};
+    const chosen = step.choose && typeof step.choose === 'object' && !Array.isArray(step.choose) ? step.choose : {};
+    const unknown = Object.keys(chosen).find((field) => !referenceTo(chosen[field], steps));
+    if (unknown) {
+        return `${place}: ${unknown} chooses from ${chosen[unknown]}, which is not a step declared before this one`;
+    }
+    Object.keys(chosen).forEach((field) => {
+        choose[field] = referenceTo(chosen[field], steps);
+    });
+    const least = Number(step.least) || 0;
+    steps.push({ name, node: step.node, label: step.label, under, field: step.field || undefined, least: least > 0 ? Math.floor(least) : 0, choose });
+    return undefined;
+}
+
+// "person" or "role.ContactId": a step declared before, and one of its lookups.
+function referenceTo(written, steps) {
+    if (typeof written !== 'string' || !written.trim()) {
+        return undefined;
+    }
+    const [step, lookup] = written.trim().split('.');
+    return steps.some((each) => each.name === step) ? { written: written.trim(), step, lookup: lookup || undefined } : undefined;
+}
+
+// The interview an edge offers beside its list's New, when it is one that starts at the edge's child.
+function offered(edge, index, applications, problems) {
+    if (!edge.application) {
+        return undefined;
+    }
+    const application = applications[edge.application];
+    if (!application) {
+        problems.push(`Edge ${index + 1} offers the application ${edge.application}, which is not one that can be used`);
+        return undefined;
+    }
+    if (application.start !== edge.child) {
+        problems.push(`Edge ${index + 1} offers the application ${edge.application}, which starts at ${application.start}, not at the edge's child ${edge.child}`);
+        return undefined;
+    }
+    return edge.application;
 }
 
 const ACTION_TYPES = ['apex', 'flow'];
@@ -295,5 +391,5 @@ function edgeProblems(edge, nodes) {
 }
 
 function empty(problems) {
-    return { nodes: {}, edges: [], start: undefined, startFilter: undefined, problems };
+    return { nodes: {}, edges: [], start: undefined, startFilter: undefined, applications: {}, problems };
 }

@@ -433,3 +433,39 @@ describe('c-reform-list', () => {
         });
     });
 });
+
+describe('c-reform-list offering interviews', () => {
+    afterEach(() => {
+        while (document.body.firstChild) {
+            document.body.removeChild(document.body.firstChild);
+        }
+        jest.clearAllMocks();
+    });
+
+    it('draws each interview beside New, and says which one was chosen', async () => {
+        listPage.mockResolvedValue(view());
+        const element = createElement('c-reform-list', { is: ReformList });
+        Object.assign(element, { blueprint: BLUEPRINT, offers: [{ name: 'onboard', label: 'Onboard a company' }] });
+        document.body.appendChild(element);
+        await flush();
+        const heard = jest.fn();
+        element.addEventListener('offer', heard);
+
+        const offer = element.shadowRoot.querySelector('[data-id="offer"]');
+        expect(offer.label).toBe('Onboard a company');
+        offer.click();
+
+        expect(heard).toHaveBeenCalledTimes(1);
+        expect(heard.mock.calls[0][0].detail).toEqual({ name: 'onboard' });
+    });
+
+    it('offers none where New is not offered', async () => {
+        listPage.mockResolvedValue(view({ canCreate: false }));
+        const element = createElement('c-reform-list', { is: ReformList });
+        Object.assign(element, { blueprint: BLUEPRINT, offers: [{ name: 'onboard', label: 'Onboard a company' }] });
+        document.body.appendChild(element);
+        await flush();
+
+        expect(element.shadowRoot.querySelector('[data-id="offer"]')).toBeNull();
+    });
+});

@@ -786,3 +786,86 @@ describe('c-reform-navigator', () => {
         });
     });
 });
+
+describe('c-reform-navigator offering an interview', () => {
+    // The list of a unit's service rows offers an interview that starts at a service row.
+    const OFFERING = {
+        ...STRUCTURE,
+        edges: STRUCTURE.edges.map((edge) => (edge.child === 'served' ? { ...edge, application: 'onboard' } : edge)),
+        applications: { onboard: { label: 'Take on a service', start: 'served', steps: [] } }
+    };
+
+    beforeEach(() => {
+        listPage.mockImplementation(table);
+        computeForm.mockResolvedValue({ label: 'Record', recordId: null, problems: [], parts: [] });
+        computeNamedForm.mockResolvedValue({ label: 'Record', recordId: null, problems: [], parts: [] });
+        lensAllowed.mockResolvedValue(false);
+        recordAccess.mockResolvedValue({});
+    });
+
+    afterEach(() => {
+        while (document.body.firstChild) {
+            document.body.removeChild(document.body.firstChild);
+        }
+        jest.clearAllMocks();
+    });
+
+    async function atAlphaPlanning(structure, properties = { structureName: 'explore' }) {
+        loadStructure.mockResolvedValue(JSON.stringify(structure));
+        const element = await mount(properties);
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+        return element;
+    }
+
+    const interview = (element) => element.shadowRoot.querySelector('c-reform-application[data-id="interview"]');
+
+    it('offers it on the list whose edge names it, and opens it there, filed under the place', async () => {
+        const element = await atAlphaPlanning(OFFERING);
+
+        const served = panelTitled(element, 'Households it services');
+        expect(served.offers).toEqual([{ name: 'onboard', label: 'Take on a service' }]);
+        expect(panelTitled(element, 'Members').offers).toEqual([]);
+
+        served.dispatchEvent(new CustomEvent('offer', { detail: { name: 'onboard' } }));
+        await flush();
+
+        const opened = interview(element);
+        expect(opened.application.name).toBe('onboard');
+        expect(opened.structureName).toBe('explore');
+        expect(opened.parameters).toEqual([{ name: 'BranchUnitId', fixedValue: 'U2' }]);
+        expect(downPanels(element)).toHaveLength(0);
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning']);
+    });
+
+    it('moves to what the interview made, as the list\'s row would open it', async () => {
+        const element = await atAlphaPlanning(OFFERING);
+        panelTitled(element, 'Households it services').dispatchEvent(new CustomEvent('offer', { detail: { name: 'onboard' } }));
+        await flush();
+
+        interview(element).dispatchEvent(new CustomEvent('saved', { detail: { startId: 'C1' } }));
+        await flush();
+
+        expect(interview(element)).toBeNull();
+        expect(crumbs(element)).toEqual(['Unit: All', 'Unit: Alpha Planning', 'Household: Rivera Household']);
+    });
+
+    it('goes back to the place when the interview is cancelled', async () => {
+        const element = await atAlphaPlanning(OFFERING);
+        panelTitled(element, 'Households it services').dispatchEvent(new CustomEvent('offer', { detail: { name: 'onboard' } }));
+        await flush();
+
+        interview(element).dispatchEvent(new CustomEvent('cancel'));
+        await flush();
+
+        expect(interview(element)).toBeNull();
+        expect(panelTitled(element, 'Households it services')).toBeTruthy();
+    });
+
+    it('offers none from a structure given whole, since only a stored one is saved from', async () => {
+        loadStructure.mockResolvedValue(JSON.stringify(OFFERING));
+        const element = await mount({ structure: OFFERING });
+        await open(element.shadowRoot.querySelector('c-reform-panel[data-id="start"]'), { recordId: 'U2', name: 'Alpha Planning' });
+
+        expect(panelTitled(element, 'Households it services').offers).toEqual([]);
+    });
+});

@@ -99,6 +99,28 @@
                                     ></lightning-pill>
                                 </div>
                             </template>
+                            <template lwc:elseif={part.isChoice}>
+                                <lightning-combobox
+                                    label={part.label}
+                                    options={part.choiceOptions}
+                                    value={part.choiceValue}
+                                    placeholder="Choose"
+                                    required={part.required}
+                                    disabled={part.readOnly}
+                                    field-level-help={part.helpText}
+                                    data-field={part.name}
+                                    data-id="choice"
+                                    onchange={handleChoice}
+                                ></lightning-combobox>
+                                <lightning-button
+                                    lwc:if={part.canMake}
+                                    variant="base"
+                                    label={part.createLabel}
+                                    data-field={part.name}
+                                    data-id="make"
+                                    onclick={handleMake}
+                                ></lightning-button>
+                            </template>
                             <template lwc:else>
                                 <lightning-record-picker
                                     label={part.label}

@@ -64,6 +64,11 @@ export default class ReformList extends NavigationMixin(LightningElement) {
     @api openLabel = 'Open';
     /** Leave the search box out, for a narrow place such as a navigator's record above. */
     @api hideSearch = false;
+    /**
+     * Interviews offered beside New, each { name, label }: choosing one fires `offer` with { name }.
+     * Drawn only where New is, since an interview begins with a record of the list's own kind.
+     */
+    @api offers;
 
     /**
      * A user to see the rows as (the access lens): each row says what they can do with its record.
@@ -339,6 +344,14 @@ export default class ReformList extends NavigationMixin(LightningElement) {
 
     handleNew() {
         this.dispatchEvent(new CustomEvent('new'));
+    }
+
+    get offered() {
+        return this.canCreate && Array.isArray(this.offers) ? this.offers : [];
+    }
+
+    handleOffer(event) {
+        this.dispatchEvent(new CustomEvent('offer', { detail: { name: event.currentTarget.dataset.name } }));
     }
 
     handlePrevious() {

@@ -132,6 +132,19 @@ public with sharing class ReformApi {
     }
   }
 
+  /**
+   * Saves an interview a stored structure declares (see ReformApplication): the records the screen
+   * holds, as JSON. What is refused comes back by record, for the screen to show on each form.
+   */
+  @AuraEnabled
+  public static ReformApplication.Outcome saveApplication(String structureName, String application, String entered) {
+    try {
+      return ReformApplication.save(structureName, application, entered);
+    } catch (Exception failed) {
+      throw surfaced(failed);
+    }
+  }
+
   @AuraEnabled
   public static void remove(Map<String, Object> blueprint, Id recordId) {
     try {

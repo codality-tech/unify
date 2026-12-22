@@ -108,8 +108,9 @@ global class ReformBlueprints extends inj.BaseDomain {
 
   /**
    * What is wrong with a navigator's structure: JSON that does not parse, a value that is not an
-   * object, and stored blueprints it names that are not there. What its edges say about fields is
-   * checked where the navigator draws them, each in its own place.
+   * object, stored blueprints it names that are not there, and its interviews (applications; see
+   * ReformApplication). What its edges say about fields is checked where the navigator draws them,
+   * each in its own place.
    */
   public static List<String> structureProblems(String written) {
     List<String> found = new List<String>();
@@ -141,14 +142,15 @@ global class ReformBlueprints extends inj.BaseDomain {
       // The nested form: the structure is the first blueprint, and its relations hold the rest.
       namesIn(structure, named, 0);
     }
-    if (named.isEmpty()) {
-      return found;
-    }
-    Map<String, Blueprint__mdt> there = stored(named);
+    Map<String, Blueprint__mdt> there = named.isEmpty() ? new Map<String, Blueprint__mdt>() : stored(named);
     for (String name : named) {
       if (!there.containsKey(name.toLowerCase())) {
         found.add('Structure names the blueprint ' + name + ', and none is stored by that name');
       }
+    }
+    // Its interviews compile the blueprints they draw, so they are checked once those are all there.
+    if (found.isEmpty()) {
+      found.addAll(ReformApplication.problemsIn(structure));
     }
     return found;
   }

@@ -61,6 +61,7 @@ the org, so ask before running it.
 | 0.4.0-3 (beta) | the navigator shows a record as plain values with an Edit button (no key: it is how the navigator draws); a save writes only what differs from what is stored, and nothing when nothing does. Skip 0.4.0-2, the first build of this: there a share row's place cannot be opened |
 | 0.4.0-4 (promoted, release 0.4.0) | the navigator asks before a form's unsaved changes are drawn over: a move along the trail, a row opened, the place loaded again, an action (no key: it is how the navigator behaves) |
 | 0.5.0-2 (promoted, release 0.5.0) | blueprints are custom metadata (`Blueprint__mdt`), deployed as files and checked by `ReformBlueprints.problems()` and `problemsOf()`; a lookup's `defaultValue` or `fixedValue` may name its record instead of giving its Id. The columns field takes 20,000 characters (it took 2,000). **Earlier versions are not supported by this version of the skill.** |
+| 0.6.0 (in source, not yet built) | `applications` on a structure (interviews: several records entered on one screen, saved together) and `application` on an edge; `ReformApplication.save` for an org's test of what one costs |
 
 0.5.0-2 is the released 0.5.0 and installs anywhere, as do 0.4.0-4 (release 0.4.0) and 0.3.0-17 (release
 0.3.0). The builds before each are betas, which install only in scratch orgs and sandboxes. Tell the user when what they
@@ -385,6 +386,36 @@ Unify's, so `CloneAction` with no namespace runs there (`ReformActionsTest`). In
 with no namespace it is taken for the org's own Apex and refused, so always write `"namespace": "unif"`
 in a structure meant for an org where Unify is installed.
 
+**Interviews** (`applications`, from 0.6.0) enter a record and the records under it on one screen,
+saved together or not at all. An edge offers one beside its list's New:
+
+```json
+"applications": {
+  "new_deal": { "label": "New deal and its people", "start": "open_deal", "steps": [
+    { "node": "role", "under": "open_deal", "field": "OpportunityId", "label": "People", "least": 1 } ] } },
+"edges": [
+  { "parent": "account", "child": "open_deal", "field": "AccountId", "filter": "IsClosed = false",
+    "label": "Open deals", "application": "new_deal" } ]
+```
+
+The deal is filed under the account, as the list's New would file it, and each role under the deal.
+A role whose `ContactId` has a `create` makes its person on the same screen.
+
+- `start` is a node, and the edge that offers the interview must have it as its child. The start
+  record is filed under the place as the list's New would file it.
+- Each step names a node; its blueprint draws the step's forms. `under` is an earlier step, or an
+  earlier step and one of its lookups (`role.ContactId`: the record that lookup holds). `field` is
+  the lookup on the step's records that takes that record's Id, and is kept off the form.
+- `choose` fills a lookup with a record entered at an earlier step (`contact`), or one an earlier
+  step's lookup holds (`role.ContactId`). The form offers those records by name, not a search.
+  A record picked at that earlier lookup and not of the chosen lookup's object goes in as the
+  record of the made object (`create`'s blueprint) whose `fill` field holds it: a Person Account
+  whose `PersonContactId` is the contact picked.
+- `least` is how many records a step needs under each record it is under. `name` tells two steps
+  on one node apart; `label` is the step's heading.
+- Steps may only refer to steps written before them, and are saved in that order. Write the
+  interview in the flat form (nodes and edges): the nested form has no place for it.
+
 The same structure can be written nested: a blueprint with `related` (children) and `lookups`
 (parents), each `{ "field": ..., "blueprint": ... }` plus any edge key. Prefer nodes and edges: they
 read more easily once there are more than three places.
@@ -447,13 +478,20 @@ and `verify` the ones marked *(verify)*.
     record type. Name one in the blueprint where the record type matters.
 15. **A `showWhen` rule that cannot be read draws no button** (a misspelt field), with a note under
     the place *(check: it must be text; verify: the rule is read against the org)*.
+16. **An interview with a mistake is not offered** *(check the steps' order and names; verify, and
+    the guard test, the lookups)*. The navigator leaves it out and a note under the trail says why;
+    the edge's list keeps only New. An interview offered from a structure given whole, not stored,
+    is never drawn: it saves through the stored one.
+17. **A chosen lookup offers only what is on the screen.** An interview's `choose` lists the records
+    entered at the step it names, not the org's. A person already in the org is picked at a step
+    whose lookup holds people (a contact role's contact) and chosen from there.
 
 ## Before finishing
 
 - Did `check` pass, were the files deployed, and did `read` say that all is stored and checked?
 - Does the org have its guard test, and do its files sit in the org's project?
 - Is the installed Unify 0.5.0 or later, and does every key the user needs exist in it (the table
-  above)?
+  above)? An interview needs 0.6.0.
 - Is every table that should be narrowed narrowed: by an edge, a node's `filters`, a
   `startFilter`, or a `fixedValue` on a stored blueprint?
 - Is every link row's edge given `opens`, so the person lands on the record they care about?

@@ -13,7 +13,7 @@ Names written as text (in a rule, a plan, a format, a blueprint or a filter) are
 
 | Solution | What an org calls or uses |
 | --- | --- |
-| Reform | The components `reformPanel`, `reformNavigator`, `reformScaffold` and `reformShowcase`, `Blueprint__mdt` records, and `ReformBlueprints.problems` and `ReformBlueprints.problemsOf` for an org's own checks |
+| Reform | The components `reformPanel`, `reformNavigator`, `reformScaffold` and `reformShowcase`, `Blueprint__mdt` records, `ReformBlueprints.problems` and `ReformBlueprints.problemsOf` for an org's own checks, and `ReformApplication.save` with its `ReformApplication.Outcome` (from 0.6.0), for an org's test of what an interview costs |
 | Rollup | `RollupHandler`, `Rollups.changed`, `Rollups.guardDelete`, `Rollups.recalculate`, `Rollups.sweep`, `RollupJobs.Nightly`, and `Rollup_Rule__mdt` records |
 | Clone | `Cloner.copy`, the flow action `CloneAction`, and `Clone_Step__mdt` records |
 | Import | `Importer.load`, `Importer.check`, `ImportResult`, the component `importPanel`, and `Import_Format__mdt` records with their columns |
@@ -218,6 +218,57 @@ The same structure can be written nested, from the first blueprint down: a bluep
 
 Every form and list is Reform's own and runs as the user, so the navigator shows what the user may see and nothing else. `reformList` and `reformPanel` open rows in place for it (`openInPlace`) and on their record pages everywhere else. The component's tests are in `reformNavigator/__tests__`, and `ReformApiTest` and `ReformBlueprintsTest` cover the stored structure.
 
+### An interview: several records on one screen
+
+Release 0.6.0 adds this; it is in source here and not yet in a build. A stored structure can declare **applications**: interviews that enter a record and the records under it on one screen, saved together, all of them or none. An edge offers one beside its list's New, and it opens in the place's room, with the trail kept. Once it is saved the navigator moves to what it made, as a click on the list's new row would.
+
+```json
+"applications": {
+  "onboard": {
+    "label": "Onboard a company",
+    "start": "company",
+    "steps": [
+      { "node": "person", "under": "company", "field": "AccountId", "label": "People", "least": 1 },
+      { "node": "deal", "under": "company", "field": "AccountId", "label": "Deals" },
+      { "node": "role", "under": "deal", "field": "OpportunityId", "label": "Contact roles",
+        "choose": { "ContactId": "person" } } ] } },
+"edges": [
+  { "parent": "company", "child": "company", "field": "ParentId", "label": "Companies under it", "application": "onboard" } ]
+```
+
+- **Steps are nodes the structure already has**, and each node's blueprint draws its forms. `start` is the node of the one record the interview begins with, and the edge that offers it must have that node as its child: the start record is filed under the place as the list's New would file it.
+- **`under`** puts a step's records under the records of an earlier step, or under the record one of that step's lookups holds: `role.ContactId` is the person a contact role names, whether picked or made there. **`field`** is the lookup on the step's records that takes that record's Id; the form keeps it out of sight. A step with no field is tied to the screen only by what it chooses.
+- **`choose`** fills a lookup with a record entered at an earlier step: the step's own records (`person`) or what one of their lookups holds (`role.ContactId`, the people the roles name). The form offers those records by name in place of a lookup search, beside its New button. A record made at that earlier lookup goes in as made when the chosen lookup takes its object (a Person Account made there, into a lookup to Account). A person picked there goes in as picked when the lookup takes it, and otherwise as the made object's record whose `fill` field holds it: the Person Account whose `PersonContactId` is the contact picked. No such record, or more than one, is refused.
+- **`least`** is how many records a step needs under each record it is under (none when left out). The screen asks before it sends anything, and the server asks again.
+- **`name`** names a step for `under` and `choose`; it is the node's name when left out, so a node used twice needs one. **`label`** is the step's heading on the screen, the blueprint's plural label when left out.
+- A step may only be under, or choose from, a step written before it. The steps are saved in the order they are written, and a cycle cannot be written. `ReformBlueprints.problems()` checks all of this, so an org's guard test finds a mistake before anyone opens the screen; the screen leaves out an interview with a mistake, and says where it is.
+
+**Saving.** Everything is written as the user, with the checks a form's save makes, under one savepoint. Each step costs the same for one record as for many: the records its lookups make go in one insert (read back in one query when the lookup takes a field of them), then the step's own records in another. A step is written so that every refused record of it is known, then everything is taken back, and each refusal is shown on its own form under the platform's or the trigger's own words. Nothing typed is lost. Checked here with values the platform refuses (an email that is not one); a trigger's own refusal is untried.
+
+`ReformApplication.save(structureName, applicationName, entered)` is `global`, so an org's own test can run a whole interview and hold what it costs its triggers. `entered` is the JSON the screen sends:
+
+```json
+{ "parameters": [ { "name": "ParentId", "fixedValue": "001..." } ],
+  "records": [
+    { "key": "r1", "step": "company", "values": { "Name": "Analytical Engines" } },
+    { "key": "r2", "step": "person", "parent": "r1", "values": { "LastName": "Lovelace" } },
+    { "key": "r3", "step": "deal", "parent": "r1", "values": { "Name": "First engine", "StageName": "Prospecting", "CloseDate": "2027-03-01" } },
+    { "key": "r4", "step": "role", "parent": "r3", "values": { "ContactId": { "chosen": "r2" } } } ] }
+```
+
+A value is what a form sends: `{ "create": { ... } }` at a lookup that makes its record, `{ "chosen": "r2" }` at a chosen one.
+
+It returns an `Outcome`: `saved`, the `startId`, and `refused`, a message for each refused record by its key. A declaration it cannot use throws, with what is wrong.
+
+Like an action, an interview runs only from a **stored** structure: the screen sends the structure's name and the interview's, and the server reads the rest. A structure given to the navigator whole offers none.
+
+**Not handled yet:**
+- A chosen lookup offers only records entered on the screen, not records already in the org. Pick an existing person at a step whose lookup holds people (a contact role's contact), and choose them from there.
+- A record made at a lookup cannot make a record at a lookup of its own (one level, as anywhere in Reform). Nesting comes from steps.
+- An interview starts a new record. It does not open one that is stored, to add to it.
+
+`ReformApplicationTest` holds the server's side, among it that a step costs the same for one record as for several, and `reformApplication/__tests__` the screen's.
+
 ### Actions on a record
 
 A node of a stored structure can carry `actions`: buttons on its record in the navigator, each running an invocable action (an Apex `@InvocableMethod` or a flow) for the record there.
@@ -306,7 +357,8 @@ Nothing is stored until the person saves it under a name (`saveStructure`). Savi
 | `ReformPlan` | Checks a definition against the schema: fields, rules, merge fields, columns. Mistakes become problems that say where they are; nothing throws. |
 | `ReformEngine` | Computes a form or a page of a table from a plan, and saves and deletes. |
 | `ReformView` | What a component receives. |
-| `ReformApi` | The `@AuraEnabled` entry points: `form`, `table` and `tableWired` (each with an optional search term), `structure`, `remove`, `runAction`, `lensAllowed` and `recordAccess`, `scaffold`, `saveStructure` and `isStored`. |
+| `ReformApi` | The `@AuraEnabled` entry points: `form`, `table` and `tableWired` (each with an optional search term), `structure`, `remove`, `runAction`, `saveApplication`, `lensAllowed` and `recordAccess`, `scaffold`, `saveStructure` and `isStored`. |
+| `ReformApplication` | An interview: its declaration read and checked against the structure's nodes, and every record of it saved together, or none. |
 | `ReformActions` | Runs an action a stored structure writes on a node, for one record. |
 | `ReformLens` | What another user can do with records the asker can read. |
 | `ReformScaffold` | A structure worked out from the schema around one object, and saving it: checked, then deployed as metadata. |
@@ -316,10 +368,11 @@ Nothing is stored until the person saves it under a name (`saveStructure`). Savi
 
 | Component | Does |
 | --- | --- |
-| `c-reform-entry` | The form. Draws what the server computes, with an input to suit each field's type, and asks again when a `reactive` field changes. Fires `saved` (with the record's Id and name) and `cancel`, `createrecord` when the user asks to make a lookup's record, and `newrecord` when they ask for New in a lookup's table (`usePickedRecord` takes the saved record back). With `view-first`, a stored record is shown as plain values with an Edit button; the navigator uses it that way. `unsaved` says whether it holds a change that is not saved, for a host about to draw over it. |
+| `c-reform-entry` | The form. Draws what the server computes, with an input to suit each field's type, and asks again when a `reactive` field changes. Fires `saved` (with the record's Id and name) and `cancel`, `createrecord` when the user asks to make a lookup's record, and `newrecord` when they ask for New in a lookup's table (`usePickedRecord` takes the saved record back). In an interview it is given `choices` (a lookup's records to choose from on the screen) and fires `entrychange`. With `view-first`, a stored record is shown as plain values with an Edit button; the navigator uses it that way. `unsaved` says whether it holds a change that is not saved, for a host about to draw over it. |
 | `c-reform-list` | The table: the blueprint's columns, a page at a time, with Open (the record's page), New, Edit and Delete where the blueprint and the user's permissions allow. Fires `new` and `edit`. `openLabel` renames Open (Choose, under a lookup), and a search box narrows the rows (`hideSearch` leaves it out). |
 | `c-reform-panel` | The two together. Add it to a page in the Lightning App Builder and give it a stored blueprint's API name. On a record page, also give it the lookup that points at the page's record (`AccountId`) and it becomes a related list: only that record's children, and new ones filed under it. A parent that can only be set when the row is made, such as a junction row's, is written then and left as stored on an edit. Panels on a record's page and on its children's pages let a user go down from a record to its children and theirs. The panel also shows the form of a record made from a lookup (`create`) or from a lookup's table (New, saved on its own). `unsaved` says whether a form open in it holds a change that is not saved. |
 | `c-reform-navigator` | A whole data model on one screen: a structure of blueprints walked up and down, with a trail back (see above). Add it to an app page, a home page or a record page and give it the name of a stored blueprint that holds the structure. |
+| `c-reform-application` | An interview's screen, which the navigator opens (see above): a form for each record, a heading for each step with Add, and one Save. Not placed on a page by itself. |
 | `c-reform-scaffold` | Any object on one screen: a navigator over a structure drawn from the schema, which can be saved under a name (see above). |
 | `c-reform-showcase` | Three sample blueprints to try and a navigator over accounts, their contacts and their deals, on the **Reform Showcase** tab. Assign the `Reform Showcase` permission set to see the tab. |
 

@@ -327,6 +327,17 @@ public with sharing class ReformEngine {
   // With the record as stored, a save that would change nothing writes nothing: no trigger runs and
   // the record's last-modified stamp stays. The checks still run first.
   private Id write(SObject working, Boolean editing, Set<String> given, SObject asStored) {
+    SObject outgoing = outgoing(working, editing, given, asStored);
+    if (outgoing == null) {
+      return working.Id;
+    }
+    Unify.s.work().withSharing(true).track(outgoing).apply();
+    return outgoing.Id;
+  }
+
+  // What a save writes: the checks, then a record holding only the fields the blueprint names and
+  // the user may write. Null when a stored record would not change.
+  private SObject outgoing(SObject working, Boolean editing, Set<String> given, SObject asStored) {
     if (!savesHere(editing)) {
       throw new ReformException('You cannot ' + (editing ? 'edit' : 'create') + ' ' + plan.pluralLabel + ' here');
     }
@@ -357,7 +368,7 @@ public with sharing class ReformEngine {
       throw new ReformException('Required: ' + String.join(missing, ', '));
     }
     if (!changes) {
-      return working.Id;
+      return null;
     }
     // A new record is saved under the record type whose picklist values its form offered, unless the
     // user chose one on the form. The blueprint's record type wins over both, as its table lists only that.
@@ -368,8 +379,94 @@ public with sharing class ReformEngine {
         outgoing.put('RecordTypeId', stamped);
       }
     }
-    Unify.s.work().withSharing(true).track(outgoing).apply();
-    return outgoing.Id;
+    return outgoing;
+  }
+
+  // Drafts: new records that another class writes together (ReformApplication)
+
+  /**
+   * A new record from the values a form holds, not yet written. `tied` holds the lookups the writer
+   * fills itself (a parent's Id, a record chosen from elsewhere), which need no element of their own.
+   * The records its lookups ask to have made are in toMake, for the writer to make and then fill().
+   */
+  public class Draft {
+    public SObject working;
+    public Set<String> given = new Set<String>();
+    public Map<SObjectField, Object> tied = new Map<SObjectField, Object>();
+    public Map<SObjectField, Map<String, Object>> toMake = new Map<SObjectField, Map<String, Object>>();
+  }
+
+  /** A draft of a new record: the values as a form sends them, and the lookups the writer fills. */
+  public Draft draft(Map<String, Object> sent, Map<SObjectField, Object> tied) {
+    Draft drafted = new Draft();
+    Map<String, Object> given = accepted(withoutRecordsToMake(sent, drafted.toMake));
+    given.remove('Id');
+    drafted.working = model.spawnRecord(given);
+    drafted.given.addAll(given.keySet());
+    for (SObjectField field : (tied ?? new Map<SObjectField, Object>()).keySet()) {
+      drafted.tied.put(field, tied.get(field));
+      drafted.given.add(field.getDescribe().getName());
+    }
+    settle(drafted.working, false, drafted.given);
+    // After the fixed values: the writer's tie is what the record belongs to.
+    for (SObjectField field : drafted.tied.keySet()) {
+      drafted.working.put(field, drafted.tied.get(field));
+    }
+    return drafted;
+  }
+
+  /** A lookup of the draft takes the record made for it (see toMake), or the field of it named fill. */
+  public void fill(Draft drafted, SObjectField lookup, Object value) {
+    ReformPlan.Part part = plan.partFor(lookup);
+    if (part == null || !part.describe.isCreateable()) {
+      throw new ReformException('You cannot set ' + (part?.label ?? lookup.getDescribe().getLabel()) + ' here');
+    }
+    drafted.working.put(lookup, value);
+    drafted.given.add(part.describe.getName());
+  }
+
+  /** The plan of the record a lookup makes, and its field the lookup takes (null: the made record's Id). */
+  public ReformPlan madeBy(SObjectField lookup) {
+    return plan.partFor(lookup)?.creates;
+  }
+
+  public SObjectField fillOf(SObjectField lookup) {
+    return plan.partFor(lookup)?.fill;
+  }
+
+  /**
+   * The draft as it will be inserted, after the checks a form's save makes: refused with a
+   * ReformException that says why. The lookups the writer ties need the user's permission to set
+   * them, as any field does, and are written whether or not the blueprint shows them.
+   */
+  public SObject prepared(Draft drafted) {
+    attachParents(drafted.working);
+    SObject ready = outgoing(drafted.working, false, drafted.given, null);
+    for (SObjectField field : drafted.tied.keySet()) {
+      DescribeFieldResult described = field.getDescribe();
+      if (!described.isCreateable()) {
+        throw new ReformException('You cannot set ' + described.getLabel().removeEndIgnoreCase(' ID') + ' here');
+      }
+      ready.put(field, drafted.working.get(field));
+    }
+    return ready;
+  }
+
+  /** A field of each record just made, read back as the user in one query: a Person Account's PersonContactId. */
+  public Map<Id, Object> madeValues(Set<Id> recordIds, SObjectField field) {
+    Map<Id, Object> valueById = new Map<Id, Object>();
+    if (recordIds.isEmpty()) {
+      return valueById;
+    }
+    inj.IQuery made = model.query();
+    made.fields().add(new Set<SObjectField>{ field });
+    made.addCondition(Unify.s.condId(recordIds));
+    for (SObject found : made.withSharing(true).run()) {
+      if (found.get(field) != null) {
+        valueById.put(found.Id, found.get(field));
+      }
+    }
+    return valueById;
   }
 
   // Whether a value to be written is another value than the one stored. Text is compared letter
