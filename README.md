@@ -220,7 +220,7 @@ Every form and list is Reform's own and runs as the user, so the navigator shows
 
 ### An interview: several records on one screen
 
-Release 0.6.0 adds this; it is in source here and not yet in a build. A stored structure can declare **applications**: interviews that enter a record and the records under it on one screen, saved together, all of them or none. An edge offers one beside its list's New, and it opens in the place's room, with the trail kept. Once it is saved the navigator moves to what it made, as a click on the list's new row would.
+Release 0.6.0 adds this. Its first build, `Unify@0.6.0-1`, is a beta, not promoted. A stored structure can declare **applications**: interviews that enter a record and the records under it on one screen, saved together, all of them or none. An edge offers one beside its list's New, and it opens in the place's room, with the trail kept. Once it is saved the navigator moves to what it made, as a click on the list's new row would.
 
 ```json
 "applications": {
