@@ -220,7 +220,7 @@ Every form and list is Reform's own and runs as the user, so the navigator shows
 
 ### An interview: several records on one screen
 
-Release 0.6.0 adds this. Its first build, `Unify@0.6.0-1`, is a beta, not promoted. A stored structure can declare **applications**: interviews that enter a record and the records under it on one screen, saved together, all of them or none. An edge offers one beside its list's New, and it opens in the place's room, with the trail kept. Once it is saved the navigator moves to what it made, as a click on the list's new row would.
+Release 0.6.0 adds this. Its builds, `Unify@0.6.0-1` and `Unify@0.6.0-2`, are betas, not promoted. A stored structure can declare **applications**: interviews that enter a record and the records under it on one screen, saved together, all of them or none. An edge offers one beside its list's New, and it opens in the place's room, with the trail kept. Once it is saved the navigator moves to what it made, as a click on the list's new row would.
 
 ```json
 "applications": {
@@ -244,7 +244,7 @@ Release 0.6.0 adds this. Its first build, `Unify@0.6.0-1`, is a beta, not promot
 - **`name`** names a step for `under` and `choose`; it is the node's name when left out, so a node used twice needs one. **`label`** is the step's heading on the screen, the blueprint's plural label when left out.
 - A step may only be under, or choose from, a step written before it. The steps are saved in the order they are written, and a cycle cannot be written. `ReformBlueprints.problems()` checks all of this, so an org's guard test finds a mistake before anyone opens the screen; the screen leaves out an interview with a mistake, and says where it is.
 
-**Saving.** Everything is written as the user, with the checks a form's save makes, under one savepoint. Each step costs the same for one record as for many: the records its lookups make go in one insert (read back in one query when the lookup takes a field of them), then the step's own records in another. A step is written so that every refused record of it is known, then everything is taken back, and each refusal is shown on its own form under the platform's or the trigger's own words. Nothing typed is lost. Checked here with values the platform refuses (an email that is not one); a trigger's own refusal is untried.
+**Saving.** Everything is written as the user, with the checks a form's save makes, under one savepoint. Each step costs the same for one record as for many: the records its lookups make go in one insert (read back in one query when the lookup takes a field of them), then the step's own records in another. A step is written so that every refused record of it is known, then everything is taken back, and each refusal is shown on its own form under the platform's or the trigger's own words. Nothing typed is lost. Checked here with values the platform refuses (an email that is not one), and as installed with a trigger's own refusal, which showed on the form of the record it was about.
 
 `ReformApplication.save(structureName, applicationName, entered)` is `global`, so an org's own test can run a whole interview and hold what it costs its triggers. `entered` is the JSON the screen sends:
 
@@ -276,7 +276,10 @@ Clicked where Unify is source, as the org's admin, on that tab (2026-12-22):
 - Saved whole: a company under the place, a person, a deal and a contact role whose person was chosen from the one entered above it; the navigator moved to the new company. A second interview made the role's person at its lookup ("New Person", then "Use this person").
 - With something typed, the trail, the load-again button and the interview's Cancel each asked first; OK on load-again dropped the interview.
 - An email the browser refuses stops the save on the screen, before the server is asked.
-- Not clicked: a user who is not an admin, and the interview as installed.
+
+Clicked as installed (0.6.0-2, 2026-12-22, in another org), with an interview that starts at what the list's rows open:
+- As a user who is not an admin and may not make the row: the list offered the interview and no New. A start record, two people (one new, one found by search and offered by name afterwards), a record owned by the first and a row under it naming the second were saved together, and the navigator moved to the start record.
+- As the admin: a person a trigger refused was told on that person's form with nothing saved, and the corrected interview saved.
 
 ### Actions on a record
 
