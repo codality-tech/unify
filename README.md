@@ -237,7 +237,7 @@ Release 0.6.0 adds this; it is in source here and not yet in a build. A stored s
 ```
 
 - **Steps are nodes the structure already has**, and each node's blueprint draws its forms. `start` is the node of the one record the interview begins with, and the edge that offers it must have that node as its child: the start record is filed under the place as the list's New would file it.
-- **`under`** puts a step's records under the records of an earlier step, or under the record one of that step's lookups holds: `role.ContactId` is the person a contact role names, whether picked or made there. **`field`** is the lookup on the step's records that takes that record's Id; the form keeps it out of sight. A step with no field is tied to the screen only by what it chooses.
+- **`under`** puts a step's records under the records of an earlier step, or under the record one of that step's lookups holds, written `step.Lookup`: a step after `role` written `"under": "role.ContactId"` would go under the person each contact role names, whether picked or made there. **`field`** is the lookup on the step's records that takes that record's Id; the form keeps it out of sight. A step with no field is tied to the screen only by what it chooses.
 - **`choose`** fills a lookup with a record entered at an earlier step: the step's own records (`person`) or what one of their lookups holds (`role.ContactId`, the people the roles name). The form offers those records by name in place of a lookup search, beside its New button. A record made at that earlier lookup goes in as made when the chosen lookup takes its object (a Person Account made there, into a lookup to Account). A person picked there goes in as picked when the lookup takes it, and otherwise as the made object's record whose `fill` field holds it: the Person Account whose `PersonContactId` is the contact picked. No such record, or more than one, is refused.
 - **`least`** is how many records a step needs under each record it is under (none when left out). The screen asks before it sends anything, and the server asks again.
 - **`name`** names a step for `under` and `choose`; it is the node's name when left out, so a node used twice needs one. **`label`** is the step's heading on the screen, the blueprint's plural label when left out.
@@ -267,7 +267,15 @@ Like an action, an interview runs only from a **stored** structure: the screen s
 - A record made at a lookup cannot make a record at a lookup of its own (one level, as anywhere in Reform). Nesting comes from steps.
 - An interview starts a new record. It does not open one that is stored, to add to it.
 
-`ReformApplicationTest` holds the server's side, among it that a step costs the same for one record as for several, and `reformApplication/__tests__` the screen's.
+`ReformApplicationTest` holds the server's side, among it that a step costs the same for one record as for several, and `reformApplication/__tests__` the screen's. The example above is stored in `subscriber/` as `interview_sample` (with its four blueprints), so the org's guard test checks it, and the **Interview Sample** tab draws a navigator over it; the `Interview_Sample` permission set shows the tab.
+
+Clicked where Unify is source, as the org's admin, on that tab (2026-12-22):
+- The interview was offered beside New on "Companies under it" and on no other list. Save with no person said "People: add at least 1" and sent nothing.
+- A phone number longer than its field was refused on the company's own form, with "Nothing was saved: one form says what to change." above, and nothing was kept.
+- Saved whole: a company under the place, a person, a deal and a contact role whose person was chosen from the one entered above it; the navigator moved to the new company. A second interview made the role's person at its lookup ("New Person", then "Use this person").
+- With something typed, the trail, the load-again button and the interview's Cancel each asked first; OK on load-again dropped the interview.
+- An email the browser refuses stops the save on the screen, before the server is asked.
+- Not clicked: a user who is not an admin, and the interview as installed.
 
 ### Actions on a record
 

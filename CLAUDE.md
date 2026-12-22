@@ -54,8 +54,11 @@ subscriber/main/default/    AN ORG'S OWN SIDE (source only)
   classes/demo/       Demo, the print helper the demo scripts use
   flows/              Refusing_Action (an org's flow that calls the org's Apex, as a button needs
                       where Unify is installed)
-  customMetadata/     Blueprint.refusals (the structure RefusingActionTest's navigator uses),
-                      checked with the org's other blueprints by BlueprintsTest, the guard an org writes
+  customMetadata/     Blueprint.refusals (the structure RefusingActionTest's navigator uses), and
+                      Blueprint.interview_sample with its four blueprints (the README's interview example);
+                      all checked by BlueprintsTest, the guard an org writes
+  flexipages/, tabs/  Interview_Sample: a navigator over interview_sample, to click the interview
+  permissionsets/     Interview_Sample shows that tab (assign it to whoever clicks it)
   triggers/           AccountTrigger
   customPermissions/  Bypass_Triggers, with a permission set of the same name
 ```

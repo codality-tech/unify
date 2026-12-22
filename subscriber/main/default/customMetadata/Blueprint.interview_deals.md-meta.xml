@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Interview deals</label>
+    <protected>false</protected>
+    <values>
+        <field>Sobject_Name__c</field>
+        <value xsi:type="xsd:string">Opportunity</value>
+    </values>
+    <values>
+        <field>Label__c</field>
+        <value xsi:type="xsd:string">Deal</value>
+    </values>
+    <values>
+        <field>Label_Plural__c</field>
+        <value xsi:type="xsd:string">Deals</value>
+    </values>
+    <values>
+        <field>Elements__c</field>
+        <value xsi:type="xsd:string">[{"field":{"name":"Name","required":true}},{"field":{"name":"StageName","required":true,"defaultValue":"Prospecting"}},{"field":{"name":"CloseDate","required":true}},{"field":{"name":"Amount"}}]</value>
+    </values>
+    <values>
+        <field>Columns__c</field>
+        <value xsi:type="xsd:string">[{"name":"Name"},{"name":"StageName"},{"name":"CloseDate"}]</value>
+    </values>
+</CustomMetadata>

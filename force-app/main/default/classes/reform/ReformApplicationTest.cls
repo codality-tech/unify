@@ -32,7 +32,14 @@ private class ReformApplicationTest {
   private static void storeBlueprints(Id usualAccountId) {
     store('app_company', 'Account', new List<Object>{ field('Name', REQUIRED), field('ParentId') });
     store('app_person', 'Contact', new List<Object>{ field('LastName', REQUIRED), field('Email') });
-    store('app_ticket', 'Case', new List<Object>{ field('Subject', REQUIRED), field('ContactId', REQUIRED) });
+    store(
+      'app_ticket',
+      'Case',
+      new List<Object>{
+        field('Subject', REQUIRED),
+        field('ContactId', new Map<String, Object>{ 'required' => true, 'create' => new Map<String, Object>{ 'blueprint' => 'app_person' } })
+      }
+    );
     store('app_followup', 'Case', new List<Object>{ field('Subject', REQUIRED), field('ContactId') });
     store(
       'app_contact_at',
@@ -216,6 +223,46 @@ private class ReformApplicationTest {
     Assert.isFalse(outcome.saved);
     Assert.isTrue(outcome.refused.get('f').contains('is not one Contact can hold'), outcome.refused.get('f'));
     Assert.areEqual(0, [SELECT COUNT() FROM Case], 'the start was taken back with the refused step');
+  }
+
+  @IsTest
+  static void aChosenLookupAlsoTakesARecordMadeOrPickedThere() {
+    storeAll();
+    Contact elsewhere = new Contact(LastName = 'Somerville');
+    insert elsewhere;
+    List<Object> records = company(1);
+    records.add(
+      record('t2', 'ticket', 'c', new Map<String, Object>{
+        'Subject' => 'For someone new',
+        'ContactId' => new Map<String, Object>{ 'create' => new Map<String, Object>{ 'LastName' => 'Byron' } }
+      })
+    );
+    records.add(record('t3', 'ticket', 'c', new Map<String, Object>{ 'Subject' => 'For someone known', 'ContactId' => elsewhere.Id }));
+
+    ReformApplication.Outcome outcome = ReformApplication.save(STRUCTURE, 'onboard', entered(records));
+
+    Assert.isTrue(outcome.saved, JSON.serialize(outcome.refused));
+    Map<String, String> contactOf = new Map<String, String>();
+    for (Case ticket : [SELECT Subject, Contact.LastName FROM Case WHERE AccountId = :outcome.startId]) {
+      contactOf.put(ticket.Subject, ticket.Contact.LastName);
+    }
+    Assert.areEqual('Person 1', contactOf.get('Ticket 1'), 'chosen among the people entered');
+    Assert.areEqual('Byron', contactOf.get('For someone new'), 'made at the lookup, as a form makes it');
+    Assert.areEqual('Somerville', contactOf.get('For someone known'), 'picked at the lookup');
+  }
+
+  @IsTest
+  static void aRequiredChoiceLeftEmptyIsRefusedOnItsRecord() {
+    storeAll();
+    List<Object> records = company(1);
+    records.add(record('t2', 'ticket', 'c', new Map<String, Object>{ 'Subject' => 'For nobody' }));
+
+    ReformApplication.Outcome outcome = ReformApplication.save(STRUCTURE, 'onboard', entered(records));
+
+    Assert.isFalse(outcome.saved);
+    Assert.areEqual(new Set<String>{ 't2' }, outcome.refused.keySet(), JSON.serialize(outcome.refused));
+    Assert.isTrue(outcome.refused.get('t2').startsWith('Required'), outcome.refused.get('t2'));
+    Assert.areEqual(0, [SELECT COUNT() FROM Account WHERE Name = 'Analytical Engines']);
   }
 
   @IsTest

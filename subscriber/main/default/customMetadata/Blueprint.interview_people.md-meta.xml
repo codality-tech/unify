@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Interview people</label>
+    <protected>false</protected>
+    <values>
+        <field>Sobject_Name__c</field>
+        <value xsi:type="xsd:string">Contact</value>
+    </values>
+    <values>
+        <field>Label__c</field>
+        <value xsi:type="xsd:string">Person</value>
+    </values>
+    <values>
+        <field>Label_Plural__c</field>
+        <value xsi:type="xsd:string">People</value>
+    </values>
+    <values>
+        <field>Elements__c</field>
+        <value xsi:type="xsd:string">[{"field":{"name":"FirstName"}},{"field":{"name":"LastName","required":true}},{"field":{"name":"Email"}}]</value>
+    </values>
+    <values>
+        <field>Columns__c</field>
+        <value xsi:type="xsd:string">[{"name":"Name"},{"name":"Email"}]</value>
+    </values>
+</CustomMetadata>

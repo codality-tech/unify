@@ -224,6 +224,22 @@ describe('c-reform-application', () => {
         expect(element.shadowRoot.querySelector('[data-id="failure"]').textContent).toBe('People: add at least 1');
     });
 
+    it('says when a field is empty or does not fit, and sends nothing', async () => {
+        const element = await mount();
+        await add(element, 'relation');
+        const [start] = entries(element);
+        // The browser's own check, as a required field left empty or an email that is not one.
+        start.shadowRoot.querySelectorAll('[data-field]').forEach((input) => {
+            input.reportValidity = () => false;
+        });
+
+        element.shadowRoot.querySelector('[data-id="save"]').click();
+        await flush();
+
+        expect(saveApplication).not.toHaveBeenCalled();
+        expect(element.shadowRoot.querySelector('[data-id="failure"]').textContent).toBe('Some fields need a value, or a different one: each is marked.');
+    });
+
     it('asks before it drops what was entered', async () => {
         const element = await mount();
         const cancelled = jest.fn();

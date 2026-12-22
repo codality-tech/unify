@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Interview sample</label>
+    <protected>false</protected>
+    <values>
+        <field>Sobject_Name__c</field>
+        <value xsi:type="xsd:string">Account</value>
+    </values>
+    <values>
+        <field>Structure__c</field>
+        <value xsi:type="xsd:string">{"start":"company","startFilter":"ParentId = null","nodes":{"company":{"blueprint":"interview_companies","label":"Company"},"person":{"blueprint":"interview_people","label":"Person"},"deal":{"blueprint":"interview_deals","label":"Deal"},"role":{"blueprint":"interview_roles","label":"Contact role"}},"edges":[{"parent":"company","child":"company","field":"ParentId","label":"Companies under it","application":"onboard"},{"parent":"company","child":"person","field":"AccountId","label":"People"},{"parent":"company","child":"deal","field":"AccountId","label":"Deals"},{"parent":"deal","child":"role","field":"OpportunityId","label":"Contact roles","opens":"person"}],"applications":{"onboard":{"label":"Onboard a company","start":"company","steps":[{"node":"person","under":"company","field":"AccountId","label":"People","least":1},{"node":"deal","under":"company","field":"AccountId","label":"Deals"},{"node":"role","under":"deal","field":"OpportunityId","label":"Contact roles","choose":{"ContactId":"person"}}]}}}</value>
+    </values>
+</CustomMetadata>

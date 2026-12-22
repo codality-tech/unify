@@ -291,7 +291,7 @@ export default class ReformApplication extends LightningElement {
             sent.push({ key: record.key, step: record.step, parent: record.parent, values: collected.values });
         });
         if (!complete || tooFew) {
-            this.failure = [tooFew, complete ? '' : 'Some forms need a value.'].filter((each) => each).join(' ');
+            this.failure = [tooFew, complete ? '' : 'Some fields need a value, or a different one: each is marked.'].filter((each) => each).join(' ');
             return;
         }
         this.failure = undefined;
