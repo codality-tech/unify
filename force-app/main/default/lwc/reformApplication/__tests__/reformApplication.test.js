@@ -2,6 +2,7 @@ import { createElement } from 'lwc';
 import LightningConfirm from 'lightning/confirm';
 import ReformApplication from 'c/reformApplication';
 import computeForm from '@salesforce/apex/ReformApi.form';
+import { getRecords } from 'lightning/uiRecordApi';
 import saveApplication from '@salesforce/apex/ReformApi.saveApplication';
 import { read } from '../../reformNavigator/structure';
 
@@ -166,6 +167,24 @@ describe('c-reform-application', () => {
         const choice = inside(ticket, '[data-id="choice"]');
         // The second contact holds no person yet, so it is not offered.
         expect(choice.options).toEqual([{ value: 'r2', label: 'Ada Lovelace (Contact 1)' }]);
+    });
+
+    it('offers a person found with the search by their name too', async () => {
+        const element = await mount();
+        await add(element, 'relation');
+        await add(element, 'ticket');
+        const [first] = entryOf(element, 'relations');
+
+        inside(first, 'lightning-record-picker[data-field="ContactId"]').dispatchEvent(
+            new CustomEvent('change', { detail: { recordId: '003000000000001AAA' } })
+        );
+        await flush();
+        expect(getRecords.getLastConfig()).toEqual({ records: [{ recordIds: ['003000000000001AAA'], optionalFields: ['Contact.Name'] }] });
+        getRecords.emit({ results: [{ statusCode: 200, result: { id: '003000000000001AAA', fields: { Name: { value: 'Charles Babbage' } } } }] });
+        await flush();
+
+        const [ticket] = entryOf(element, 'tickets');
+        expect(inside(ticket, '[data-id="choice"]').options).toEqual([{ value: 'r2', label: 'Charles Babbage (Contact 1)' }]);
     });
 
     it('saves every form as one interview, and says where it went', async () => {

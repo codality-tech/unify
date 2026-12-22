@@ -1,6 +1,7 @@
 import { LightningElement, api, wire } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { getPicklistValuesByRecordType } from 'lightning/uiObjectInfoApi';
+import { getRecords } from 'lightning/uiRecordApi';
 import computeForm from '@salesforce/apex/ReformApi.form';
 import computeNamedForm from '@salesforce/apex/ReformApi.formWithNames';
 
@@ -120,6 +121,12 @@ export default class ReformEntry extends LightningElement {
     made = {};
     // What to call each record chosen from a lookup's table, by the lookup's API name.
     picked = {};
+    // What to call each record found with a lookup's search, by the lookup's API name, for a host
+    // that names the form's records (an interview offers them by name). Asked of the UI API, as the
+    // user; a record whose object has no Name field stays unnamed.
+    searched = {};
+    // The records found with a lookup's search whose names are being asked: { field: { recordId, objectName } }.
+    naming = {};
     // The lookup whose table is open, and the blueprint that table is drawn from.
     picking;
     pickList;
@@ -221,7 +228,48 @@ export default class ReformEntry extends LightningElement {
         }
         const held = this.changes[field];
         const holds = held !== undefined && held !== null && held !== '';
-        return { holds, name: holds ? this.made[field] || this.picked[field] : undefined };
+        return { holds, name: holds ? this.made[field] || this.picked[field] || this.searched[field] : undefined };
+    }
+
+    get namingRecords() {
+        const asked = Object.values(this.naming);
+        return asked.length ? asked.map(({ recordId, objectName }) => ({ recordIds: [recordId], optionalFields: [`${objectName}.Name`] })) : undefined;
+    }
+
+    @wire(getRecords, { records: '$namingRecords' })
+    namedRecords({ data }) {
+        if (!data) {
+            return;
+        }
+        const found = {};
+        (data.results || []).forEach(({ result }) => {
+            const name = result && result.fields && result.fields.Name ? result.fields.Name.value : undefined;
+            if (result && name) {
+                found[result.id] = name;
+            }
+        });
+        const searched = { ...this.searched };
+        Object.keys(this.naming).forEach((field) => {
+            if (found[this.naming[field].recordId]) {
+                searched[field] = found[this.naming[field].recordId];
+            }
+        });
+        this.searched = searched;
+        this.announce();
+    }
+
+    // A record found with a lookup's search is named for a host; a lookup emptied forgets its name.
+    nameSearched(field, recordId) {
+        const naming = { ...this.naming };
+        const searched = { ...this.searched };
+        delete naming[field];
+        delete searched[field];
+        const part = this.view ? this.view.parts.find((each) => each.name === field) : undefined;
+        if (recordId && part && part.lookupTo) {
+            naming[field] = { recordId, objectName: part.lookupTo };
+        }
+        this.naming = naming;
+        this.searched = searched;
     }
 
     // Tells a host that what the form holds changed.
@@ -233,6 +281,8 @@ export default class ReformEntry extends LightningElement {
         this.changes = {};
         this.made = {};
         this.picked = {};
+        this.naming = {};
+        this.searched = {};
         this.closePick();
     }
 
@@ -329,6 +379,9 @@ export default class ReformEntry extends LightningElement {
     handleChange(event) {
         const { field, kind, reactive } = event.target.dataset;
         this.changes = { ...this.changes, [field]: valueFrom(event, kind) };
+        if (kind === 'REFERENCE') {
+            this.nameSearched(field, this.changes[field]);
+        }
         this.announce();
         if (field === 'RecordTypeId') {
             this.aimPicklists();
